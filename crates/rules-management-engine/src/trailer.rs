@@ -94,32 +94,38 @@ pub struct Message<'a> {
 }
 
 impl<'a> Message<'a> {
-    /// Reads a message by the rules of Git. It takes comments out only after an
-    /// editor, and only if the settings do not keep them.
+    /// Reads a message by the rules of Git. Without an editor, it keeps comments
+    /// unless the settings say `strip`. After one, it takes them out unless the
+    /// settings keep them.
     pub fn new(
         message: &'a [u8],
         is_edited: bool,
         settings: &MessageSettings,
     ) -> Result<Self, EngineError> {
-        let (text, rest) = cut(message);
-        let start = match settings.comment.as_deref() {
-            Some("auto") => guess(text, rest),
-            other => Some(other.unwrap_or("#").to_owned()),
+        let is_auto = settings.comment.as_deref() == Some("auto");
+        let start = if is_auto {
+            guess(message)
+        } else {
+            Some(settings.comment.as_deref().unwrap_or("#").to_owned())
         };
-        // An editor that is set to `:` looks like none, but Git has then written
-        // its help, which has lines with nothing but the start of a comment.
-        let has_help = |start: &String| lines(text).any(|line| line == start.as_bytes());
-        if !is_edited && !start.as_ref().is_some_and(has_help) {
+        let (text, rest) = start
+            .as_ref()
+            .map_or((message, &b""[..]), |start| cut(message, start));
+        // An editor that is set to `:` looks like none, but Git has written its
+        // help then.
+        let has_help = !rest.is_empty() || start.as_ref().is_some_and(|start| help(text, start));
+        let cleanup = settings.cleanup.as_deref();
+        if !is_edited && !has_help {
+            // Git chooses a start that no line has, so `auto` finds no comment.
+            let strips = cleanup == Some("strip") && !is_auto;
             return Ok(Self {
                 text: message,
                 rest: b"",
-                comment: None,
+                comment: start.filter(|_| strips),
                 is_edited: false,
             });
         }
-        let keeps = ["whitespace", "verbatim", "scissors"];
-        let is_kept = |one: &str| keeps.contains(&one);
-        let comment = if settings.cleanup.as_deref().is_some_and(is_kept) {
+        let comment = if matches!(cleanup, Some("whitespace" | "verbatim" | "scissors")) {
             None
         } else if start.is_none() {
             return Err(failed("it is not clear which lines are comments"));
@@ -160,28 +166,46 @@ fn lines(text: &[u8]) -> impl DoubleEndedIterator<Item = &[u8]> {
     text.split(|byte| *byte == b'\n')
 }
 
-/// Parts a message before the line with the scissors.
-fn cut(message: &[u8]) -> (&[u8], &[u8]) {
+/// Parts a message before the line with the scissors, which is a comment.
+fn cut<'a>(message: &'a [u8], start: &str) -> (&'a [u8], &'a [u8]) {
+    let is_cut = |line: &[u8]| line.strip_prefix(start.as_bytes()) == Some(SCISSORS);
     let whole = message.split_inclusive(|byte| *byte == b'\n');
-    let before = whole.take_while(|line| !line.trim_ascii_end().ends_with(SCISSORS));
+    let before = whole.take_while(|line| !is_cut(line.strip_suffix(b"\n").unwrap_or(line)));
     let length = before.map(<[u8]>::len).sum();
     message.split_at_checked(length).unwrap_or((message, b""))
 }
 
+/// Whether the text ends with the help of Git: an empty line, and then comments,
+/// one of which says nothing.
+fn help(text: &[u8], start: &str) -> bool {
+    let start = start.as_bytes();
+    let mut has_bare = false;
+    for line in lines(text.trim_ascii_end()).rev() {
+        if !line.starts_with(start) {
+            return has_bare && line.is_empty();
+        }
+        has_bare |= line == start;
+    }
+    false
+}
+
 /// The start of a comment that Git chose by itself: the first of these that no
 /// line had. Nothing if that is not clear.
-fn guess(text: &[u8], rest: &[u8]) -> Option<String> {
+fn guess(message: &[u8]) -> Option<String> {
     let start = |line: &[u8]| {
         let first = char::from(*line.first()?);
         "#;@!$%^&|:".contains(first).then(|| first.to_string())
     };
-    if !rest.is_empty() {
-        return start(rest);
+    let is_cut = |line: &&[u8]| line.get(1..) == Some(SCISSORS);
+    if let Some(found) = lines(message).find(is_cut).and_then(start) {
+        return Some(found);
     }
     // The help of Git is at the end.
-    let last = lines(text).rev().find(|line| !line.trim_ascii().is_empty());
+    let last = lines(message)
+        .rev()
+        .find(|line| !line.trim_ascii().is_empty());
     let found = last.and_then(start);
-    let has_other = found.is_none() && lines(text).any(|line| start(line).is_some());
+    let has_other = found.is_none() && lines(message).any(|line| start(line).is_some());
     (!has_other).then(|| found.unwrap_or_else(|| "#".to_owned()))
 }
 
@@ -275,6 +299,9 @@ mod tests {
             ("\n# On\n", true, "#", Some("whitespace"), Some(false)),
             ("#1 fix", false, "#", None, Some(false)),
             ("\n# On\n#\n# a\n", false, "#", None, Some(true)),
+            ("#1 fix\n#\n#2 fix", false, "#", None, Some(false)),
+            ("#1 fix", false, "#", Some("strip"), Some(true)),
+            ("#1 fix", false, "auto", Some("strip"), Some(false)),
             ("# title\n", true, ";", None, Some(false)),
             (changes, true, ";", None, Some(true)),
             (changes, true, "auto", Some("scissors"), Some(true)),

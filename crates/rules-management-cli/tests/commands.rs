@@ -984,4 +984,28 @@ mod commands {
         let output = place.run_in(&place.home.join("partial"), &["show", "--git-trunk"]);
         assert!(shown(&output).contains("has no project file"));
     }
+
+    #[test]
+    fn the_trailer_is_kept_whatever_the_cleanup() {
+        let place = with_hook("cleanup");
+        let quote = "a\n> ------------------------ >8 ------------------------\nb";
+        let trailers = "--format=%(trailers:key=AI-Rules,valueonly)";
+        let cleanups = ["default", "scissors", "whitespace", "strip", "verbatim"];
+        let cases = cleanups.iter().flat_map(|cleanup| {
+            let editors = [("true", "fix"), (":", "fix"), ("true", quote), (":", quote)];
+            editors.map(|(editor, message)| (cleanup, editor, message))
+        });
+        for (cleanup, editor, message) in cases {
+            place.git(&place.project, &["config", "commit.cleanup", cleanup]);
+            let commit = ["commit", "--allow-empty", "-e", "-m", message];
+            assert!(is_made(&place, &commit, editor), "{cleanup} {editor}");
+            let found = place.git(&place.project, &["log", "-1", trailers]);
+            let text = place.git(&place.project, &["log", "-1", "--format=%B"]);
+            assert!(text.starts_with(message), "{cleanup} {editor}: {text}");
+            assert_eq!(found, "project@this", "{cleanup} {editor}: {text}");
+        }
+        place.git(&place.project, &["config", "commit.cleanup", "strip"]);
+        let nothing = ["commit", "--allow-empty", "-m", "#123 fix"];
+        assert!(!is_made(&place, &nothing, "true"));
+    }
 }
