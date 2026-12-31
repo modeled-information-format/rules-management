@@ -112,7 +112,8 @@ impl<'a> Message<'a> {
             .as_ref()
             .map_or((message, &b""[..]), |start| cut(message, start));
         // An editor that is set to `:` looks like none, but Git has written its
-        // help then.
+        // help then. The scissors count in any case: when Git reads trailers, it
+        // ignores what is below them.
         let has_help = !rest.is_empty() || start.as_ref().is_some_and(|start| help(text, start));
         let cleanup = settings.cleanup.as_deref();
         if !is_edited && !has_help {
@@ -196,8 +197,10 @@ fn guess(message: &[u8]) -> Option<String> {
         let first = char::from(*line.first()?);
         "#;@!$%^&|:".contains(first).then(|| first.to_string())
     };
+    // The line of Git is below each one that the message quotes. In the changes,
+    // no line starts like a comment and has the scissors.
     let is_cut = |line: &&[u8]| line.get(1..) == Some(SCISSORS);
-    if let Some(found) = lines(message).find(is_cut).and_then(start) {
+    if let Some(found) = lines(message).rev().filter(is_cut).find_map(start) {
         return Some(found);
     }
     // The help of Git is at the end.

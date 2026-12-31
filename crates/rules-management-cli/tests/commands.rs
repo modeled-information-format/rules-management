@@ -1007,5 +1007,32 @@ mod commands {
         place.git(&place.project, &["config", "commit.cleanup", "strip"]);
         let nothing = ["commit", "--allow-empty", "-m", "#123 fix"];
         assert!(!is_made(&place, &nothing, "true"));
+        place.git(&place.project, &["config", "--unset", "commit.cleanup"]);
+        // Git keeps a line that looks like its own if there was no editor. It reads
+        // only a trailer above that line.
+        let own = quote.replace('>', "#").replace("#8", ">8");
+        assert_eq!(trailer(&place, &["-m", &own]), "project@this");
+        let text = place.git(&place.project, &["log", "-1", "--format=%B"]);
+        assert_eq!(text, own.replacen('\n', "\n\nAI-Rules: project@this\n", 1));
+    }
+
+    #[test]
+    fn git_can_choose_the_comments_of_a_message_that_quotes_them() {
+        let place = with_hook("auto-quote");
+        place.git(&place.project, &["config", "core.commentChar", "auto"]);
+        let quote = "a\n> ------------------------ >8 ------------------------\nb";
+        for cleanup in ["default", "scissors"] {
+            place.git(&place.project, &["config", "commit.cleanup", cleanup]);
+            place.write("a", cleanup);
+            place.git(&place.project, &["add", "a"]);
+            let commit = ["commit", "-v", "-e", "-m", quote];
+            assert!(is_made(&place, &commit, "true"));
+            let text = place.git(&place.project, &["log", "-1", "--format=%B"]);
+            assert_eq!(
+                text,
+                format!("{quote}\n\nAI-Rules: project@this"),
+                "{cleanup}"
+            );
+        }
     }
 }
