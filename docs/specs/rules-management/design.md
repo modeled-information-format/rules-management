@@ -1,0 +1,317 @@
+---
+id: 6df4ed93-8b4d-4be5-bee4-218e0477523d
+type: semantic
+created: '2026-12-31T00:00:00Z'
+namespace: specs/rules-management
+title: "Design: rules management"
+description: "How the server selects, layers and serves rules."
+tags:
+  - specs
+  - mcp
+  - ai-rules
+relationships:
+  - type: relates-to
+    target: /docs/specs/rules-management/requirements tasks.md
+---
+
+# Design: rules management
+
+Numbers in parentheses refer to the [requirements](requirements.md). Status: **accepted by the owner on 2026-12-31**.
+
+## Overview
+
+```text
+organization (OCI) ─┐
+user files ─────────┼─► load and check ─► layer: nearest, locks, waivers ─► match categories ─► text
+project files ──────┘                                                            ▲
+project file (categories, exclusions) ───────────────────────────────────────────┘
+
+session start ─► command hook ─► "the rules are at rules:///assembled" ─► the assistant reads the resource
+```
+
+The rules engine is a library of its own that depends on no crate of the template. The server is a thin layer over it, in a project that is
+generated from `modelcontextprotocol-reference`. No template crate is changed, as the template's ADR-014 decides.
+
+## Taking updates from the template
+
+The template's plan for immutable crates lets a project replace the template's crates with newer ones. A project that was generated before that
+plan is built gets no way to update. So the server is generated only when the record and the check of the template's crates are merged, and the
+engine is built first. An update then runs the template's script on a branch, merges the workspace `Cargo.toml` by hand, repairs this project's
+crates, and runs `just check`. The owner merges.
+
+What the template has to settle for this:
+
+- A way for a project to add a resource and commands of its own. Its plan names tools and events, and leaves other features open.
+- A higher version when `content-oci` is finished. Its script refuses a copy that is not newer.
+- Its scripts, pages and workflows are not updated. They are compared by hand.
+
+If the template's plan is late, the engine and its commands still work. If it is dropped, the server is generated once all the same, and later
+fixes are copied by hand.
+
+## The ontology
+
+The file is [`ontologies/ai-rules.ontology.yaml`](../../../ontologies/ai-rules.ontology.yaml). The evidence is in
+`reports/AI rules ontology evidence.md`.
+
+| Part | Source | What differs |
+|---|---|---|
+| `ai-rule`, `ai-preference` | Owner. Nearest: MIF `constraint`, Chrome's mandatory and recommended policies | No source defines a preference type for AI |
+| `statement` | Owner: EARS, with "shall" in both types | EARS is for requirements on a system. Here the system is "the assistant" |
+| `rule_id` | Owner. `id` in sextant-mcp | None |
+| `locked` | Owner. Group Policy "Enforced", rustc `forbid` | Group Policy locks a set of settings, not one rule |
+| `languages` | GitHub Linguist names | None |
+| `technologies` | Open list, as Backstage tags | No closed general list was found |
+| `forms` | publiccode.yml `softwareType`, unchanged | Using it to select rules is **our proposal**. It has no value for a command-line tool, which is `standalone/other` |
+| `domains` | Open list | **Our proposal**, as a filter |
+| `risk_tiers` | Owner: set by each organization | **Our proposal**, as a filter |
+| `other` | Owner: "not limited to these" | **Our proposal** |
+| `status` | MIF `constraint` | Written there for design constraints |
+| `ai-rule-waiver` | Rulebound: rule, reason, owner, expiry | `projects` is **our addition** |
+| `risk-scale` | Owner | **Our proposal**, as a document |
+
+There is no strength field: the type says whether an entry is binding. The reason for an entry is the body of its document.
+
+**Tested** with `mif-cli` 0.22.0 and `ontology check --strict`: five example documents pass, and eleven broken ones are
+refused, among them a misspelled category and a locked preference. `mif-cli validate` alone does not find these faults, so
+the server uses `OntologyCheck` from `mif-ontology`, and reports its undeclared attributes as errors. (1.2)
+
+The program holds the ontology and its two parents, because `mif-rs` contains none.
+
+## Layers
+
+| Layer | Where | Written by the server |
+|---|---|---|
+| Organization, one or more | OCI artifacts, as mounts of `content-oci` | Never (6.6) |
+| User | `$XDG_DATA_HOME/rules-management/rules`, else `~/.local/share/rules-management/rules` | Yes |
+| Project | `.config/rules-management/rules` in the project. With trunk reading on, as it is on the trunk | Yes, in the working folder |
+
+A mount has the template's keys: `type`, `source`, `domain`, `path`, `kind`, `key`. The domain is the name of the layer. The user's
+file `~/.config/rules-management/config.toml` puts the domains in order, farthest first:
+
+```toml
+layers = ["example-org", "example-team"]
+```
+
+A project cannot name an organization layer, so a cloned repository cannot bring in a source of its own. (2.3)
+
+### What this project needs from `content-oci`
+
+The feature is being developed in the template now, and so is the way for another crate to read a mount's files (owner, 2026-12-31). On that
+day its phase 1 was merged: the crate reads a local layout with `Limits::load(folder, digest)`. The mounts of its phase 2 were not on
+any branch yet, and its design and tasks did not mention this need.
+
+This project needs three things from its public interface:
+
+1. The mounts that the operator named, after the feature's own check, each with its domain.
+2. For one mount, its files below `path`, as paths and bytes.
+3. That it gives them only after the digest, and the signature if the mount names a key, were checked. A mount from a registry works in the
+   same way as a local layout.
+
+This project does not copy that code. If the interface that is built differs, this section changes and not the feature.
+
+## Assembly
+
+1. Load and check every document. Any fault stops the assembly. (1.2 to 1.5)
+2. Keep the active ones. (1.6)
+3. For each `rule_id`, find the farthest locked rule. Drop its lock if its own layer has a waiver for this project that has
+   not expired. Look again until a lock holds or none is left. (3.2, 3.4)
+4. If a lock holds, use that rule. If not, use the nearest entry, unless the project excludes it. (2.4, 2.5, 3.1)
+5. Match the winner's categories. A category gives *yes*, *no* or *unknown*. One *no* leaves the entry out. Otherwise one
+   *unknown* makes it undecided. (4.2 to 4.6)
+6. Write the text in the order of `rule_id`. (5.3 to 5.5)
+
+Layers come before categories. So when a project replaces a rule with one for other categories, the farther rule does not come back.
+A waiver counts through the end of its last day in UTC.
+
+The text, here with trunk reading on:
+
+```markdown
+# Rules for this project
+
+Set: 1 rule, 1 preference, 1 undecided. Part 1 of 1.
+Project rules: origin/main at 1a2b3c4, 2026-12-31.
+
+## Rules (binding)
+
+- The assistant shall not force-push. `git.no-force-push`, example-org, locked
+
+## Preferences (not binding)
+
+- When writing prose, the assistant shall keep each sentence under 25 words. `writing.short-sentences`, user
+
+## Undecided
+
+- `rust.no-unwrap` is left out: the project has no risk tier. `rules_configure_project` can ask for it.
+
+## Pending on this branch
+
+- The risk tier would change from none to elevated. It takes effect after a merge and a fetch.
+
+## Notes
+
+- The project excludes `git.no-force-push`. example-org locked it, so it stays.
+```
+
+## The project file
+
+`.config/rules-management/config.toml` at the root of the project. With trunk reading on, as it is on the trunk:
+
+```toml
+[project]
+id = "example-service"
+languages = ["Rust"]
+technologies = ["axum"]
+forms = ["standalone/backend"]
+domains = []              # set, and none
+# risk_tier is not set, so rules that depend on it are undecided
+
+[project.other]
+audience = ["internal"]
+
+[rules]
+exclude = ["writing.short-sentences"]
+```
+
+An unknown key or a wrong type is an error that names the file and the key.
+
+## What clients see
+
+| Part | Kind | Does | Changes something |
+|---|---|---|---|
+| `rules:///assembled` | Resource | The assembled text. Later parts are `rules:///assembled/2` and so on | No |
+| `rules_find_entries` | Tool | Finds entries by text, ID, category or layer, and says why each is or is not used | No |
+| `rules_configure_project` | Tool | Asks for missing categories and writes the project file | Yes |
+| `rules_save_entry` | Tool | Writes or retires one entry in the user or project layer | Yes |
+
+- Setup is a tool and not part of the resource read. The Claude Code pages that were read do not say whether it can ask a question
+  while it reads a resource.
+- Forms in MCP are flat. They allow multi-select lists, which is enough for the categories.
+- The writing tools need the template's `--allow-writes` and `--audit-file`.
+- The server uses standard input/output, and serves the project in whose folder it starts, or `--project FOLDER`.
+
+## Session start
+
+A `command` hook, for `startup`, `resume`, `clear` and `compact`, runs `rules-management hook`. Claude Code skips `mcp_tool` hooks at
+launch. The text: (7.1, 7.2)
+
+> The rules and preferences for this project are in the MCP resource `rules:///assembled` on the server `rules-management`. Reading it
+> returns the current set.
+
+## Rules follow the trunk
+
+Everything that uses Git has a switch, and each one is off by default. (2.11 to 2.14)
+
+| Switch | On the command line | In the user's file, under `[git]` | When it is off |
+|---|---|---|---|
+| Trunk reading | `--git-trunk`, `--no-git-trunk` | `trunk = true` | The files in the working folder decide |
+| Trailer | `--git-trailer`, `--no-git-trailer` | `trailer = true` | `record` changes nothing |
+
+With both off, the program never runs `git`. A project file cannot set them, or a branch could turn trunk reading off for itself. The
+server, `show` and `record` read the same user's file, so a switch set there holds for all three.
+
+With trunk reading on, the project file and the project layer are read from the trunk and not from the working folder:
+`git show origin/HEAD:.config/rules-management/config.toml`. (2.6 to 2.10) The server runs the installed `git`, so this needs no package.
+
+Tested on 2026-12-31 with Git 2.56.1, in throwaway repositories:
+
+| Way | Result |
+|---|---|
+| **Committed file, read from the trunk** | A branch that lowers its own risk tier still gets the trunk's. A change on the trunk is seen after a fetch, without a merge, also in other worktrees |
+| The same, in a shallow clone of one branch | The trunk is missing. Fetching its last commit is enough |
+| A branch of its own for rules | A clone has it, but rules and code share no history and no pull request |
+| A tag | A clone has it, but it does not move with the trunk |
+| A submodule | A plain clone has no files, and it stays at its old commit |
+| A ref of its own | A plain clone does not have it |
+| Git notes | A plain clone does not have them. An amend and a squash merge lose them |
+
+- A branch that changes rules shows them as pending. `show --working` previews the result. (2.9, 8.3)
+- A project with no project file on its trunk uses the working folder, so that a new project can be set up. (2.8)
+- In a shallow clone of one branch, the working folder decides too, and the text says so. A build job that needs the trunk's rules has
+  to fetch it.
+
+## A record for each commit
+
+With the trailer switched on, the command `record` adds one to the commit message. A Git hook that the user installs can run it. (9.1 to 9.7)
+
+```text
+AI-Rules: project@1a2b3c4… example-org@sha256:41ab… +personal
+```
+
+Each part is a pointer, and not only a checksum, so the rules can be read again:
+
+| Part | How to read the rules again |
+|---|---|
+| `project@<commit>` | `git show <commit>:.config/rules-management/rules/<file>`. The same commit holds the project file with the categories |
+| `project@this` | The same, with the commit that has the trailer. A commit cannot hold its own ID |
+| `project@modified` | Not possible: the rule files had changes that were not in the commit |
+| `<layer>@sha256:<digest>` | The artifact with that digest, while the registry keeps it |
+| `+personal` | Only the author has them, and they may have changed since |
+
+- A trailer is part of the commit, so every push and clone carries it. It survived an amend in the test.
+- A commit of the trunk stays valid after a squash merge. After `git merge --squash` with the default message, the text of the trailer was
+  there, but Git no longer read it as a trailer. A squash also makes `this` point to the squashed commit. The squash merge of GitHub was
+  not tested.
+- Nothing proves that a set put together again is the one that was served. The version of the program is not recorded.
+- The record shows which rules were available. It does not show that an assistant read or followed them.
+
+## Packages
+
+| Package | For | New to the template |
+|---|---|---|
+| `mif-ontology`, `mif-schema`, `mif-frontmatter` 0.22.0 | Reading and checking documents | Yes |
+| `toml_edit` | Writing the project file without losing comments (6.3) | Yes |
+| A list of language names from GitHub Linguist 9.8.2, MIT | Checking languages (4.7) | Yes, as data |
+
+The owner approved these packages on 2026-12-31. Each one passes `cargo deny` before it is added.
+
+## Limits to know about
+
+| Limit | Consequence |
+|---|---|
+| Nothing makes the assistant read the resource, or obey it | The hook makes it likely. Phase 1 measures it before the rest is built |
+| A project sets its own categories and ID | It can avoid a locked rule by claiming a lower risk tier, or claim another project's waiver. With trunk reading on, such a change needs a merge, and review of that merge is the control. With it off, nothing holds the change back |
+| An organization cannot turn trunk reading on for its members | Each user decides. Teams that rely on locks should agree to turn it on |
+| The trunk is as old as the last fetch | The text names its commit and date |
+| A user can leave out an organization layer | The lock protects against drift, not against a person who controls the computer |
+| Project rules come with a cloned repository | They steer the assistant, as a `CLAUDE.md` does. The text names the layer of each entry |
+
+## Testing
+
+Fixtures are invented. Each rule of layers, locks, waivers and matching has a test that fails without it, and random sets of layers
+test that a held lock always wins. A real Claude Code session tests the hook and the resource.
+
+## Decision log
+
+| # | Decision | Basis |
+|---|---|---|
+| D1 | A hook tells the assistant to read the resource, which returns the assembled text | Owner, 2026-12-31 |
+| D2 | Build to the interface of `content-oci` as if it were finished | Owner, 2026-12-31 |
+| D3 | Nearest layer wins, with locks | Owner, 2026-12-31 |
+| D4 | A new ontology, `ai-rules` | Owner, 2026-12-31 |
+| D5 | Two types, rule and preference | Owner, 2026-12-31 |
+| D6 | EARS, with "shall" for both types | Owner, 2026-12-31 |
+| D7 | A readable, permanent rule ID | Owner, 2026-12-31 |
+| D8 | Each organization sets its risk scale | Owner, 2026-12-31 |
+| D9 | An unset category is asked for, and reported until then | Owner, 2026-12-31 |
+| D10 | Purpose is two fields: form and domain | Owner, 2026-12-31 |
+| D11 | Only the locking layer grants a waiver, with reason, owner and expiry | Owner, 2026-12-31 |
+| D12 | No strength field | Derived from D5 and D6 |
+| D13 | A preference cannot be locked | Derived from D5: it is not binding |
+| D14 | Both types are semantic, and extend only `mif-base` and `shared-traits` | Derived from the evidence report |
+| D15 | A rule lists its risk tiers. There is no "or higher" | Derived: no source defines such a match |
+| D16 | The farther of two locks wins | Derived from D3, as in CSS and Group Policy |
+| D17 | A bad document stops the assembly | Derived from the template's ADR-010 |
+| D18 | Only the user or the command line names organization layers | Derived: safety against cloned repositories |
+| D19 | The ontology stays in this project for now | Derived from the evidence report |
+| D20 | Add `mif-ontology`, `mif-schema`, `mif-frontmatter` and `toml_edit` | Owner, 2026-12-31 |
+| D21 | The function that reads a mount's files goes into the template. It is being developed there | Owner, 2026-12-31 |
+| D22 | The project file is a committed file. The record for each commit is off by default, in a later phase. ~~It is a Git note~~: see D25 | Owner, 2026-12-31 |
+| D23 | ~~The record holds digests, layer names, the tier and rule IDs~~. ~~It holds the digest of the set alone~~: see D30 | Derived from D25, and replaced |
+| D24 | The trunk decides the project file and project rules. Changes on a branch are pending. Only when switched on: see D28 | Owner, 2026-12-31 |
+| D25 | The record is a commit trailer | Owner, 2026-12-31. It replaces the note in D22 |
+| D26 | Only the user or the command line names another trunk | Derived from D24, as in D18 |
+| D27 | Without a project file on the trunk, the working folder decides | Derived: setup of a new project |
+| D28 | Trunk reading and the trailer are switched on or off by a flag, and are not always on | Owner, 2026-12-31 |
+| D29 | Two switches, both off by default, set by the user or the command line and never by a project file | Derived from D28 and D18 |
+| D30 | The trailer points to the rules: the commit of the project's rules, the digest of each organization layer, and a mark for personal rules. There is no digest of the set | Owner, 2026-12-31 |
+| D31 | Build the engine first, apart from the template. Generate the server when the template can update it | Owner, 2026-12-31 |

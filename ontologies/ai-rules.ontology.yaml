@@ -1,0 +1,193 @@
+---
+# AI rules ontology: one-statement rules and preferences for AI assistants.
+#
+# Evidence for each part: "reports/AI rules ontology evidence.md" and
+# docs/specs/rules-management/design.md, section "The ontology".
+# Labels: [S] a source defines it, [A] adapted from a source, [P] this project's proposal,
+# [O] decided by the owner on 2026-12-31.
+ontology:
+  id: ai-rules
+  version: "0.1.0"
+  description: "One-statement rules and preferences for AI assistants, with the project categories they apply to, waivers, and an organization's risk scale"
+  schema_url: >-
+    https://mif-spec.dev/schema/ontology/ontology.schema.json
+  extends:
+    - mif-base
+    - shared-traits
+
+# Written without the underscore, as MIF ADR-038 and ontologies ADR-006 decide.
+# `semantic/preferences` comes from mif-base.
+namespaces:
+  semantic:
+    type_hint: semantic
+    children:
+      rules:
+        description: "Binding rules for AI assistants"
+        type_hint: semantic
+      rule-waivers:
+        description: "Dated exceptions to locked rules"
+        type_hint: semantic
+      risk-scales:
+        description: "The ordered risk tiers of an organization"
+        type_hint: semantic
+
+entity_types:
+  - name: ai-rule                              # [O] two types; [A] MIF `constraint`, SBVR rule
+    description: "A binding instruction to an AI assistant, stated as one EARS sentence"
+    base: semantic
+    traits:
+      - lifecycle
+      - owned
+    schema:
+      required:
+        - rule_id
+        - statement
+      properties:
+        rule_id:                               # [O] readable ID; [S] sextant-mcp `id`
+          type: string
+          pattern: "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+          description: "Stable ID, the same in every layer, such as git.no-force-push. Never renamed"
+        statement:                             # [O] EARS; [S] EARS generic syntax
+          type: string
+          pattern: "^((While|When|Where|If) .+, (then )?the|The) .+ shall .+\\.$"
+          description: "One EARS sentence with one response"
+        locked:                                # [O]; [A] Group Policy Enforced, rustc forbid
+          type: boolean
+          description: "When true, no nearer layer can replace, exclude or retire this rule"
+        applies_to: &applies_to                # [S] AND between categories, OR inside one
+          type: object
+          description: "The projects it is for. A category left out does not limit it"
+          additionalProperties: false
+          minProperties: 1
+          properties:
+            languages:                         # [S] GitHub Linguist names
+              type: array
+              minItems: 1
+              uniqueItems: true
+              items: {type: string, minLength: 1}
+              description: "GitHub Linguist language names, such as Rust"
+            technologies:                      # [S] an open list; no closed list was found
+              type: array
+              minItems: 1
+              uniqueItems: true
+              items: {type: string, pattern: "^[a-z0-9][a-z0-9.+#-]*$"}
+              description: "Frameworks, platforms and tools, in lower case"
+            forms:                             # [P] as a filter; [S] publiccode.yml softwareType values
+              type: array
+              minItems: 1
+              uniqueItems: true
+              items:
+                type: string
+                enum:
+                  - standalone/mobile
+                  - standalone/iot
+                  - standalone/desktop
+                  - standalone/web
+                  - standalone/backend
+                  - standalone/other
+                  - addon
+                  - library
+                  - configurationFiles
+              description: "What kind of software it is, in the values of publiccode.yml softwareType"
+            domains:                           # [P] as a filter
+              type: array
+              minItems: 1
+              uniqueItems: true
+              items: {type: string, pattern: "^[a-z0-9][a-z0-9-]*$"}
+              description: "The field the software serves, such as education"
+            risk_tiers:                        # [P] as a filter; [O] values set by the organization
+              type: array
+              minItems: 1
+              uniqueItems: true
+              items: {type: string, pattern: "^[a-z0-9][a-z0-9-]*$"}
+              description: "Tiers from the organization's risk-scale. Name each tier it applies to"
+            other:                             # [P] the owner's "not limited to these"
+              type: object
+              minProperties: 1
+              propertyNames: {pattern: "^[a-z][a-z0-9_]*$"}
+              additionalProperties:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items: {type: string, minLength: 1}
+              description: "Categories of your own, each with a list of values"
+        status: &status                        # [A] MIF `constraint` status
+          type: string
+          enum:
+            - proposed
+            - active
+            - superseded
+            - retired
+          description: "Only an active document is used. Left out means active"
+
+  - name: ai-preference                        # [O] two types; [A] Chrome recommended policies
+    description: "A non-binding wish about how an AI assistant works, stated as one EARS sentence. It cannot be locked"
+    base: semantic
+    traits:
+      - lifecycle
+      - owned
+    schema:
+      required:
+        - rule_id
+        - statement
+      properties:
+        rule_id:
+          type: string
+          pattern: "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+          description: "Stable ID. It shares one space of IDs with ai-rule"
+        statement:
+          type: string
+          pattern: "^((While|When|Where|If) .+, (then )?the|The) .+ shall .+\\.$"
+          description: "One EARS sentence with one response. The type, not the wording, makes it non-binding"
+        applies_to: *applies_to
+        status: *status
+
+  - name: ai-rule-waiver                       # [O]; [S] Rulebound waivers; [A] Azure exemptions
+    description: "A dated exception that frees named projects from one locked rule, granted by the layer that locked it"
+    base: semantic
+    traits:
+      - owned
+      - renewable
+    schema:
+      required:
+        - rule_id
+        - projects
+        - reason
+        - owner
+        - expiration_date
+      properties:
+        rule_id:
+          type: string
+          pattern: "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+          description: "The locked rule"
+        projects:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {type: string, pattern: "^[a-z][a-z0-9-]*$"}
+          description: "The project IDs that are excused"
+        reason:
+          type: string
+          minLength: 1
+          description: "Why the exception is granted"
+
+  - name: risk-scale                           # [O] set by each organization; [P] as a document
+    description: "The risk tiers of an organization, each with its meaning, from lowest to highest"
+    base: semantic
+    traits:
+      - owned
+    schema:
+      required:
+        - tiers
+      properties:
+        tiers:
+          type: array
+          minItems: 2
+          description: "From lowest to highest"
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, meaning]
+            properties:
+              id: {type: string, pattern: "^[a-z0-9][a-z0-9-]*$"}
+              meaning: {type: string, minLength: 1}

@@ -1,0 +1,95 @@
+---
+id: a02e7fae-d0b7-4a16-bd02-fbfa923d7379
+type: procedural
+created: '2026-12-31T00:00:00Z'
+namespace: specs/rules-management
+title: "Tasks: rules management"
+description: "Five phases and an optional sixth, each with a gate."
+tags:
+  - specs
+  - mcp
+  - ai-rules
+relationships:
+  - type: relates-to
+    target: /docs/specs/rules-management/requirements design.md
+---
+
+# Tasks: rules management
+
+Numbers in parentheses are [requirements](requirements.md). Each phase ends with a gate. If a gate fails, stop and report. Every
+safety rule gets a test that is seen to fail first.
+
+Phases 1 to 3 need nothing from the template that is not there today. Phases 4 and 5 wait for it.
+
+## Phase 1: Does the assistant read the rules?
+
+- [x] 1.1 The owner accepts the requirements and the design. No code
+- [x] 1.2 Decision records for D1, D3, D4, D6 and D31
+- [x] 1.3 In a throwaway project from the template of today: a fixed text at `rules:///assembled`, and a hook that points to it. None of this
+  code is kept (5.1, 7.1, 7.2)
+
+**Gate:** in 20 new Claude Code sessions with an ordinary first request, the assistant reads the resource in at least 19. If not, stop:
+the owner decides on another way to deliver the text.
+
+**Result, 2026-12-31: passed.** All 20 sessions read the resource, each before it changed a file. The setup was clean: project settings only,
+with no personal instructions. Ten more sessions with the owner's own settings read it too. All ran in Claude Code 2.1.358 in print mode, with
+Opus 5.6. Interactive sessions and other models were not tested.
+
+## Phase 2: The engine
+
+A Rust workspace in this repository: a library, `rules-management-engine`, and a small program for `check`, `show` and `hook`. It has the
+lints and checks of the template, and depends on no crate of it.
+
+- [ ] 2.1 The workspace and its checks, with the approved packages
+- [ ] 2.2 Load and check documents, with the ontology in the program (1.1 to 1.6)
+- [ ] 2.3 Layers from folders: order, replacement and exclusion (2.1, 2.4, 2.5)
+- [ ] 2.4 Locks and waivers. A folder stands in for an organization layer in the tests (3.1 to 3.6)
+- [ ] 2.5 The switches, both off. Tests: with both off no `git` runs, and a project file that sets one is refused (2.11 to 2.14)
+- [ ] 2.6 The trunk: reading, the fallback, pending changes. Tests: a branch that lowers its tier, a worktree, and a shallow clone
+  (2.6 to 2.10)
+- [ ] 2.7 The commands `check`, `show` and `hook` (7.3, 8.1 to 8.3)
+
+**Gate:** the checks pass, and `show` gives the expected text for an example with an organization, a user and a project layer. A branch
+that lowers its own risk tier gets the trunk's rules with the switch on, and its own with it off.
+
+## Phase 3: Categories
+
+- [ ] 3.1 The project file (4.1, 4.6)
+- [ ] 3.2 Matching, undecided entries, languages and risk scales (4.2 to 4.8)
+- [ ] 3.3 The full text, in parts, and its speed (5.2 to 5.7)
+
+**Gate:** the checks pass. Two example projects with different categories get different sets from the same layers.
+
+## Phase 4: The server
+
+Waits until the template's `main` has the record and the check of its crates (its immutable-crates tasks 3.1 to 4.2), and a way for a
+project to add a resource of its own (its task 3.6).
+
+- [ ] 4.1 Generate the project with `stdio`, `tools`, `resources`, `input` and `content-oci`, and move the engine in
+- [ ] 4.2 The resource from the engine, in place of the fixed text (5.1)
+- [ ] 4.3 `rules_find_entries` (6.8)
+- [ ] 4.4 `rules_configure_project` with elicitation (6.1 to 6.4, 6.7)
+- [ ] 4.5 `rules_save_entry` (6.5 to 6.7, 6.9)
+- [ ] 4.6 A tutorial, how-to pages for a lock and a waiver, and a reference page of the project file
+
+**Gate:** `just gate` passes. In a real Claude Code session, in a project with no project file on its trunk, setup asks for a missing risk
+tier, and the next read includes the rule that was undecided.
+
+## Phase 5: Organization layers from OCI
+
+Waits for the mounts of the template's `content-oci`, and for its way to read a mount's files.
+
+- [ ] 5.1 Take the template's update, and check that the interface gives what the design asks for
+- [ ] 5.2 Organization layers from mounts (2.2, 2.3)
+- [ ] 5.3 A how-to page for a layer image
+- [ ] 5.4 One command that prints the evidence for each requirement from a fresh clone
+
+**Gate:** `just gate` passes, and a locked rule from a real artifact holds in a real session.
+
+## Phase 6, optional: A record for each commit
+
+- [ ] 6.1 The command `record`, behind its switch. Tests: each value of `project@`, and no name or text of a personal rule (9.1 to 9.7)
+- [ ] 6.2 Test the trailer through GitHub's squash merge, and write a how-to page for the Git hook that says what the test found
+
+**Gate:** `just gate` passes. In a test repository, after the project's rules have changed, the older ones can be read again from the trailer of an older commit, and with the
+switch off no message changes.
