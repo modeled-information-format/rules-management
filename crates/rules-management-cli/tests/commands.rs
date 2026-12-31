@@ -12,6 +12,7 @@ mod commands {
     const LOW: &str = "[project]\nlanguages = [\"Rust\"]\nforms = [\"standalone/backend\"]\n\
                        risk_tier = \"contained\"\n";
     const FILE: &str = ".config/rules-management/config.toml";
+    const USER_RULES: &str = ".local/share/rules-management/rules";
     const RULES: &str = ".config/rules-management/rules";
 
     /// A home folder and a project, apart from those of whoever runs the test.
@@ -26,6 +27,8 @@ mod commands {
             let _ = fs::remove_dir_all(&root);
             let (home, project) = (root.join("home"), root.join("home/work/project"));
             fs::create_dir_all(&project).unwrap();
+            let scale = include_str!("../../../examples/rules/risk-scale.md");
+            write(&home.join(USER_RULES).join("scale.md"), scale);
             Self { home, project }
         }
 
@@ -135,9 +138,8 @@ mod commands {
     #[test]
     fn show_prints_the_users_and_the_projects_rules() {
         let place = Place::new("show");
-        let user = ".local/share/rules-management/rules/p.md";
         let preference = include_str!("../../../examples/rules/writing.short-sentences.md");
-        write(&place.home.join(user), preference);
+        write(&place.home.join(USER_RULES).join("p.md"), preference);
         place.write(&format!("{RULES}/a.md"), RULE);
         place.write(FILE, &LOW.replace("contained", "severe"));
         let below = place.project.join("src/deep");
@@ -426,7 +428,48 @@ mod commands {
             .lines()
             .filter_map(|line| line.strip_prefix("## "))
             .collect();
-        assert!(slugs.len() > 5);
+        assert_eq!(slugs.len(), source.matches("#[error(").count());
         assert_eq!(slugs, headings);
+    }
+
+    /// A user with so many preferences.
+    fn with_many(name: &str, count: usize) -> Place {
+        let place = Place::new(name);
+        let text = include_str!("../../../examples/rules/writing.short-sentences.md");
+        for number in 0..count {
+            let id = format!("writing.rule-{number}");
+            let text = text.replace("writing.short-sentences", &id);
+            let file = format!("{number}.md");
+            write(&place.home.join(USER_RULES).join(file), &text);
+        }
+        place
+    }
+
+    #[test]
+    fn a_long_text_is_printed_in_parts() {
+        let place = with_many("parts", 300);
+        let first = shown(&place.run(&["show"]));
+        assert!(first.contains("The next part is `rules:///assembled/2`."));
+        let json = shown(&place.run(&["show", "--part", "2", "--format", "json"]));
+        let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(json["part"], 2);
+        let parts = json["parts"].as_u64().unwrap();
+        assert!(parts > 1);
+        let past = (parts + 1).to_string();
+        assert_eq!(
+            problem(&place.run(&["show", "--part", &past]))["exit_code"],
+            2
+        );
+    }
+
+    #[ignore = "measures time, so it needs a release build: `just speed`"]
+    #[test]
+    fn a_thousand_documents_take_less_than_a_second() {
+        let place = with_many("speed", 1000);
+        shown(&place.run(&["show"]));
+        let start = std::time::Instant::now();
+        shown(&place.run(&["show"]));
+        let taken = start.elapsed();
+        assert!(taken.as_millis() < 1000, "it took {taken:?}");
     }
 }

@@ -324,3 +324,6 @@ tests that a held lock always wins. A real Claude Code session tests the hook an
 | D34 | The project is the nearest folder upward with a project file or a `.git`. The home folder is no project | Derived: its `.config` holds the user's own file |
 | D35 | A user's file with `layers` is refused until a version can read them | Derived from D17: nothing is left out in silence |
 | D36 | If Git is missing or refuses the repository, the program stops. It uses the working folder only if there is no repository, no trunk or no project file on it | Derived from 2.8 |
+| D37 | A risk tier is refused if no layer has a risk scale | Derived from 4.7: a misspelled tier would leave a rule out in silence |
+| D38 | A text is split between entries, and never inside one. A single entry that is longer than the limit has a part of its own | Derived from 5.6 |
+| D39 | `show` prints the first part, and `--part` another one | Derived from 5.6 and 8.2 |

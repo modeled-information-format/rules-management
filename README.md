@@ -11,4 +11,4 @@ project, combines them from layers, and gives one text.
 | `rules-management show` | Prints the rules for the project |
 | `rules-management hook` | Prints the text for a session start |
 
-See the [reference](docs/reference/command-line.md) and all [documentation](docs/README.md). `just check` runs every check.
+See the [reference](docs/reference/command-line.md) and all [documentation](docs/README.md). `just check` runs the checks, and `just gate` adds the speed test.

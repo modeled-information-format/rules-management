@@ -37,6 +37,9 @@ pub enum Command {
         /// Use the project's files in the working folder, also when trunk reading is on.
         #[arg(long)]
         working: bool,
+        /// The part to print, if the text is longer than 25,000 characters.
+        #[arg(long, value_name = "NUMBER", default_value_t = 1)]
+        part: usize,
         /// Default: pretty, which is the text that an assistant gets.
         #[arg(long)]
         format: Option<Format>,

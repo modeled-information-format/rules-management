@@ -8,6 +8,8 @@ use jiff::civil::Date;
 use serde::Deserialize;
 
 use crate::categories::{Categories, Category};
+use crate::languages;
+use crate::scale::RiskScale;
 
 /// The permanent name of a rule or preference, such as `git.no-force-push`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
@@ -104,8 +106,9 @@ pub enum Document {
     Entry(Entry),
     /// A waiver.
     Waiver(Waiver),
-    /// A document that is valid and that this version does not use: an entry
-    /// that is not active, or a risk scale.
+    /// A risk scale.
+    Scale(RiskScale),
+    /// An entry that is not active.
     Unused,
 }
 
@@ -167,6 +170,10 @@ impl EntryFields {
             return Err(format!(
                 "entity.statement: a statement has one 'shall', and this one has {shalls}"
             ));
+        }
+        let mut named = self.applies_to.languages.iter().flatten();
+        if let Some(fault) = named.find_map(|one| languages::fault(one)) {
+            return Err(format!("entity.applies_to.languages: {fault}"));
         }
         if self.status.is_some_and(|status| status != "active") {
             return Ok(Document::Unused);

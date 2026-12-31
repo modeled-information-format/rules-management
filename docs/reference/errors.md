@@ -1,6 +1,22 @@
+---
+id: 6c7764f0-ec4c-41ec-8704-99267a843fdf
+type: semantic
+created: '2026-12-31T00:00:00Z'
+namespace: reference/errors
+title: "Errors: rules-management"
+description: "Every type of problem that the commands report."
+tags:
+  - reference
+  - cli
+  - errors
+relationships:
+  - type: relates-to
+    target: /docs/reference/command-line.md
+---
+
 # Errors
 
-When a command cannot run, it prints one problem to standard error, in the form of RFC 9457: text on a terminal, else JSON. The field `type`
+The problems that `rules-management` prints to standard error when a command cannot run. The form is RFC 9457: text on a terminal, else JSON. The field `type`
 is the address of a section on this page.
 
 ## no-home-folder
@@ -30,7 +46,7 @@ is the address of a section on this page.
 ## organization-layers-unavailable
 
 - **Status:** 501. **Exit code:** 4.
-- **Cause:** The user's file has `layers`. This version cannot read them, and does not leave them out in silence.
+- **Cause:** The user's file has `layers`. This version cannot read them.
 - **Fix:** Remove `layers` until a version can read them.
 
 ## layer-name-invalid
@@ -44,6 +60,12 @@ is the address of a section on this page.
 - **Status:** 422. **Exit code:** 4.
 - **Cause:** A document or the project file has a fault. The field `faults` lists each one.
 - **Fix:** Correct the files, then run `rules-management check`.
+
+## part-missing
+
+- **Status:** 404. **Exit code:** 2.
+- **Cause:** The text has fewer parts than the number after `--part`, or the number is 0.
+- **Fix:** Name a part from 1 to the number of parts.
 
 ## git-failed
 

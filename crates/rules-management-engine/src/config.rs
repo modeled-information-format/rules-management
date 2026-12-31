@@ -9,6 +9,7 @@ use crate::categories::{Categories, Category, FORMS};
 use crate::document::{RuleId, is_slug, is_value};
 use crate::error::EngineError;
 use crate::folder::read_optional;
+use crate::languages;
 
 /// Reads TOML. A fault names the line, which holds the key.
 fn parse<T: for<'de> Deserialize<'de>>(content: &[u8]) -> Result<T, String> {
@@ -197,6 +198,9 @@ impl RawProject {
             let rule = "it has lower-case letters, digits and underscores";
             check("other", name, is_name(name), rule);
         }
+        let named = self.languages.iter().flatten();
+        let wrong = named.filter_map(|one| languages::fault(one));
+        faults.extend(wrong.map(|fault| format!("'project.languages': {fault}")));
         faults
     }
 
@@ -265,9 +269,9 @@ mod tests {
 
     #[test]
     fn a_value_that_could_never_match_is_a_fault() {
-        let text = "[project]\nid = \"A b\"\nrisk_tier = \"High\"\ndomains = [\"Two words\"]\n\
+        let text = "[project]\nid = \"A b\"\nlanguages = [\"rust\"]\nrisk_tier = \"High\"\ndomains = [\"Two words\"]\n\
                     technologies = [\"Axum\"]\nforms = [\"backend\"]\n[project.other]\nAud = []\n";
         let found = ProjectFile::parse(text.as_bytes()).unwrap_err();
-        assert_eq!(found.len(), 6, "{found:?}");
+        assert_eq!(found.len(), 7, "{found:?}");
     }
 }

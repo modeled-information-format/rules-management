@@ -292,7 +292,7 @@ mod tests {
             name: name.to_owned(),
             entries: has_entry.then_some((id(), entry)).into_iter().collect(),
             waivers: has_waiver.then_some(waiver).into_iter().collect(),
-            faults: Vec::new(),
+            ..Layer::default()
         }
     }
 

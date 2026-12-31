@@ -56,6 +56,14 @@ pub enum EngineError {
         /// Each fault.
         faults: Vec<Fault>,
     },
+    /// The text has no such part.
+    #[error("there is no part {part}, because the text has {parts}")]
+    Part {
+        /// The number that was asked for.
+        part: usize,
+        /// How many there are.
+        parts: usize,
+    },
     /// Git could not be used.
     #[error("cannot read the trunk with git: {message}")]
     Git {
@@ -130,6 +138,13 @@ impl EngineError {
                 422,
                 4,
                 "correct each file, then run 'rules-management check'",
+            ),
+            Self::Part { .. } => (
+                "part-missing",
+                "The text has no such part",
+                404,
+                2,
+                "name a part from 1 to the number of parts",
             ),
             Self::Git { .. } => (
                 "git-failed",

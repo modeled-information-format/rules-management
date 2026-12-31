@@ -11,10 +11,12 @@ mod error;
 mod folder;
 mod folders;
 mod git;
+mod languages;
 mod layer;
 mod pending;
 mod problem;
 mod project;
+mod scale;
 mod text;
 
 pub use assembly::{AssembledSet, Origin, Selected, Undecided};
@@ -26,3 +28,5 @@ pub use error::{EngineError, PROBLEM_BASE};
 pub use folders::Folders;
 pub use layer::{Fault, Layer};
 pub use problem::{Applicability, Problem, SuggestedFix};
+pub use scale::{RiskScale, Tier};
+pub use text::PART_LIMIT;

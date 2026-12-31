@@ -1,13 +1,15 @@
 //! A layer: the documents of one owner.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde::Serialize;
 
+use crate::categories::Category;
 use crate::checker::Checker;
 use crate::document::{Document, Entry, RuleId, Waiver};
 use crate::folder::Files;
+use crate::scale::RiskScale;
 
 /// Why one file was refused.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -35,6 +37,10 @@ pub struct Layer {
     pub entries: BTreeMap<RuleId, Entry>,
     /// The waivers.
     pub waivers: Vec<Waiver>,
+    /// The risk scales, each with its file.
+    pub scales: Vec<(String, RiskScale)>,
+    /// The risk tiers that each file names.
+    pub tiers: Vec<(String, BTreeSet<String>)>,
     /// Each fault of its files. A layer with one is not used.
     pub faults: Vec<Fault>,
 }
@@ -71,11 +77,15 @@ impl Layer {
         let entry = match document {
             Document::Entry(entry) => entry,
             Document::Waiver(waiver) => return self.waivers.push(waiver),
+            Document::Scale(scale) => return self.scales.push((file.to_owned(), scale)),
             Document::Unused => return,
         };
         if let Some(other) = first.get(&entry.id) {
             let message = format!("'{other}' has an active entry '{}' too", entry.id);
             return self.refuse(file, message);
+        }
+        if let Some(tiers) = entry.applies_to.get(&Category::RiskTier) {
+            self.tiers.push((file.to_owned(), tiers.clone()));
         }
         first.insert(entry.id.clone(), file.to_owned());
         self.entries.insert(entry.id.clone(), entry);

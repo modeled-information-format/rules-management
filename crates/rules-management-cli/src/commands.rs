@@ -69,6 +69,7 @@ pub fn check(args: &SourceArgs, format: Option<Format>) -> Result<Output, Engine
 pub fn show(
     args: &SourceArgs,
     working: bool,
+    part: usize,
     format: Option<Format>,
 ) -> Result<Output, EngineError> {
     let view = if working {
@@ -78,9 +79,12 @@ pub fn show(
     };
     let today = TimeZone::UTC.to_datetime(Timestamp::now()).date();
     let set = Engine::new()?.assemble(&sources(args)?, view, today)?;
+    let text = set.part(part)?;
     let text = match format {
-        Some(Format::Json) => to_json(&json!({ "text": set.text() })),
-        _ => set.text(),
+        Some(Format::Json) => {
+            to_json(&json!({ "text": text, "part": part, "parts": set.parts().len() }))
+        },
+        _ => text,
     };
     Ok(Output {
         text,

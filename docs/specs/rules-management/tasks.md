@@ -61,10 +61,13 @@ The gate needed the project file and the matching of categories, so 3.1 and a pa
 ## Phase 3: Categories
 
 - [x] 3.1 The project file (4.1, 4.6). Built in phase 2
-- [ ] 3.2 Languages and risk scales (4.7, 4.8). Matching and undecided entries (4.2 to 4.6) were built in phase 2
-- [ ] 3.3 The full text, in parts, and its speed (5.2 to 5.7)
+- [x] 3.2 Languages and risk scales (4.7, 4.8). Matching and undecided entries (4.2 to 4.6) were built in phase 2
+- [x] 3.3 The full text, in parts, and its speed (5.2 to 5.7)
 
 **Gate:** the checks pass. Two example projects with different categories get different sets from the same layers.
+
+**Result, 2026-12-31: passed.** `just gate` ends without an error. A Rust project and a Go project get different rules from the same two layers.
+The release build prints 1,000 documents in about 0.05 seconds on the owner's computer.
 
 ## Phase 4: The server
 

@@ -13,6 +13,7 @@ use crate::git::{Trunk, read_trunk};
 use crate::layer::{Fault, Layer};
 use crate::pending::changes;
 use crate::project::{PROJECT, Project, ProjectFiles};
+use crate::scale;
 
 /// The name of the user's layer.
 const USER: &str = "user";
@@ -91,10 +92,9 @@ impl Engine {
     pub fn check(&mut self, sources: &Sources) -> Result<Vec<Fault>, EngineError> {
         let shared = self.shared(sources)?;
         let read = self.project(sources, View::InForce)?;
-        let mut faults: Vec<Fault> = shared.into_iter().flat_map(|one| one.faults).collect();
-        faults.extend(read.project.layer.faults);
-        let working = read.working.into_iter().flat_map(|one| one.layer.faults);
-        for fault in working {
+        let mut faults = all_faults(&shared, &read.project);
+        let working = read.working.iter();
+        for fault in working.flat_map(|one| all_faults(&shared, one)) {
             if !faults.contains(&fault) {
                 faults.push(fault);
             }
@@ -116,15 +116,14 @@ impl Engine {
     ) -> Result<AssembledSet, EngineError> {
         let shared = self.shared(sources)?;
         let read = self.project(sources, view)?;
-        let layers = shared.iter().chain([&read.project.layer]);
-        let faults: Vec<Fault> = layers.flat_map(|one| one.faults.clone()).collect();
+        let faults = all_faults(&shared, &read.project);
         if !faults.is_empty() {
             return Err(EngineError::Refused { faults });
         }
         let mut set = assemble(&shared, &read.project, today);
         set.origin = read.origin;
         match read.working {
-            Some(working) if working.layer.faults.is_empty() => {
+            Some(working) if all_faults(&shared, &working).is_empty() => {
                 set.pending = changes(&read.project, &working);
             },
             Some(_) => set.notes.push(
@@ -183,4 +182,13 @@ impl Engine {
             }),
         }
     }
+}
+
+/// The faults of every file, and those that show when the layers are seen
+/// together.
+fn all_faults(shared: &[Layer], project: &Project) -> Vec<Fault> {
+    let layers = shared.iter().chain([&project.layer]);
+    let mut faults: Vec<Fault> = layers.flat_map(|one| one.faults.clone()).collect();
+    faults.extend(scale::faults(shared, project));
+    faults
 }

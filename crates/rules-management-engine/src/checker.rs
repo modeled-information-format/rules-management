@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use crate::document::{Document, EntryFields, EntryKind, WaiverFields};
 use crate::error::EngineError;
+use crate::scale::RiskScale;
 
 const ONTOLOGY_ID: &str = "ai-rules";
 const ONTOLOGIES: [(&str, &str); 3] = [
@@ -88,7 +89,7 @@ fn document(record: &Value) -> Result<Document, String> {
             fields::<EntryFields>(entity)?.into_document(EntryKind::Preference)
         },
         Some("ai-rule-waiver") => fields::<WaiverFields>(entity)?.into_document(),
-        Some("risk-scale") => Ok(Document::Unused),
+        Some("risk-scale") => fields::<RiskScale>(entity)?.into_document(),
         Some(other) => Err(format!(
             "entity.entity_type: '{other}' is not one of ai-rule, ai-preference, ai-rule-waiver \
              and risk-scale"

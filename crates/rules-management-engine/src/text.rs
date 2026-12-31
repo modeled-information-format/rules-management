@@ -2,43 +2,128 @@
 
 use crate::assembly::{AssembledSet, Origin, Selected, Undecided};
 use crate::document::EntryKind;
+use crate::error::EngineError;
 use crate::project::FILE;
 
+/// The most characters that one part has. A single entry that is longer stands
+/// in a part of its own.
+pub const PART_LIMIT: usize = 25_000;
+
+/// The address of the text.
+const ADDRESS: &str = "rules:///assembled";
+
+/// A heading and the items below it.
+type Section = (&'static str, Vec<String>);
+
 impl AssembledSet {
-    /// The text for the assistant. The same set gives the same bytes.
+    /// The text for the assistant, in as many parts as it needs. The same set
+    /// gives the same bytes.
     #[must_use]
-    pub fn text(&self) -> String {
+    pub fn parts(&self) -> Vec<String> {
+        let sections = self.sections();
+        let whole: String = sections.iter().map(whole_section).collect();
+        let whole = self.head(1, 1) + &whole;
+        if length(&whole) <= PART_LIMIT {
+            return vec![whole];
+        }
+        // The head grows with the numbers in it, so it is measured with large ones.
+        let room = PART_LIMIT.saturating_sub(length(&self.head(9_998, 9_999)));
+        let bodies = split(&sections, room);
+        let total = bodies.len();
+        let numbered = bodies.iter().enumerate();
+        numbered
+            .map(|(at, body)| self.head(at + 1, total) + body)
+            .collect()
+    }
+
+    /// One part, where the first is 1.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::Part`] if there is no such part.
+    pub fn part(&self, part: usize) -> Result<String, EngineError> {
+        let mut texts = self.parts();
+        let parts = texts.len();
+        if part == 0 || part > parts {
+            return Err(EngineError::Part { part, parts });
+        }
+        Ok(texts.swap_remove(part - 1))
+    }
+
+    fn of(&self, kind: EntryKind) -> Vec<String> {
+        let all = self.selected.iter();
+        all.filter(|one| one.entry.kind == kind)
+            .map(entry)
+            .collect()
+    }
+
+    fn head(&self, part: usize, parts: usize) -> String {
         let of = |kind| {
             let all = self.selected.iter();
-            all.filter(move |one| one.entry.kind == kind)
+            all.filter(|one| one.entry.kind == kind).count()
         };
-        let rules: Vec<String> = of(EntryKind::Rule).map(entry).collect();
-        let preferences: Vec<String> = of(EntryKind::Preference).map(entry).collect();
-        let mut text = format!(
-            "# Rules for this project\n\nSet: {}, {}, {} undecided. Part 1 of 1.\n",
-            count(rules.len(), "rule"),
-            count(preferences.len(), "preference"),
+        let next = if part < parts {
+            format!(" The next part is `{ADDRESS}/{}`.", part + 1)
+        } else {
+            String::new()
+        };
+        format!(
+            "# Rules for this project\n\nSet: {}, {}, {} undecided. Part {part} of {parts}.{next}\n{}",
+            count(of(EntryKind::Rule), "rule"),
+            count(of(EntryKind::Preference), "preference"),
             self.undecided.len(),
-        );
-        text.push_str(&origin(&self.origin));
-        let undecided: Vec<String> = self.undecided.iter().map(undecided).collect();
-        let pending = self.pending.iter();
-        let pending: Vec<String> = pending
-            .map(|one| format!("{one}. It takes effect after a merge and a fetch."))
-            .collect();
-        for (heading, lines) in [
-            ("Rules (binding)", &rules),
-            ("Preferences (not binding)", &preferences),
-            ("Undecided", &undecided),
-            ("Pending on this branch", &pending),
-            ("Notes", &self.notes),
-        ] {
-            if !lines.is_empty() {
-                text.extend(["\n## ", heading, "\n\n- ", &lines.join("\n- "), "\n"]);
-            }
-        }
-        text
+            origin(&self.origin),
+        )
     }
+
+    fn sections(&self) -> Vec<Section> {
+        let pending = self.pending.iter();
+        let pending =
+            pending.map(|one| format!("{one}. It takes effect after a merge and a fetch."));
+        let mut sections = vec![
+            ("Rules (binding)", self.of(EntryKind::Rule)),
+            ("Preferences (not binding)", self.of(EntryKind::Preference)),
+            ("Undecided", self.undecided.iter().map(undecided).collect()),
+            ("Pending on this branch", pending.collect()),
+            ("Notes", self.notes.clone()),
+        ];
+        sections.retain(|(_, items)| !items.is_empty());
+        sections
+    }
+}
+
+fn length(text: &str) -> usize {
+    text.chars().count()
+}
+
+fn heading(name: &str) -> String {
+    format!("\n## {name}\n\n")
+}
+
+fn whole_section((name, items): &Section) -> String {
+    format!("{}- {}\n", heading(name), items.join("\n- "))
+}
+
+/// Fills each body up to `room`. A section that goes on repeats its heading.
+fn split(sections: &[Section], room: usize) -> Vec<String> {
+    let mut bodies = Vec::new();
+    let mut body = String::new();
+    for (name, items) in sections {
+        let mut start = heading(name);
+        for item in items {
+            let line = format!("- {item}\n");
+            let size = length(&body) + length(&start) + length(&line);
+            if size > room && !body.is_empty() {
+                bodies.push(std::mem::take(&mut body));
+                start = heading(name);
+            }
+            body.push_str(&start);
+            body.push_str(&line);
+            start.clear();
+        }
+    }
+    bodies.push(body);
+    bodies
 }
 
 fn count(number: usize, noun: &str) -> String {
@@ -78,4 +163,74 @@ fn undecided(one: &Undecided) -> String {
         one.id,
         missing.join(" and ")
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::Entry;
+
+    /// A set of so many rules, with notes behind them.
+    fn set(rules: usize, statement: &str) -> AssembledSet {
+        let selected = (0..rules).map(|number| Selected {
+            entry: Entry {
+                id: format!("test.rule-{number:04}").parse().unwrap(),
+                kind: EntryKind::Rule,
+                statement: statement.to_owned(),
+                locked: false,
+                applies_to: std::collections::BTreeMap::new(),
+            },
+            layer: "user".to_owned(),
+            is_held: false,
+        });
+        AssembledSet {
+            selected: selected.collect(),
+            undecided: Vec::new(),
+            notes: vec!["A note.".to_owned()],
+            pending: Vec::new(),
+            origin: Origin::Folder,
+        }
+    }
+
+    #[test]
+    fn a_long_text_comes_in_parts_that_leave_nothing_out() {
+        // The letters outside ASCII show that characters are counted, and not bytes.
+        let set = set(
+            1000,
+            "The assistant shall prüfen übermäßig größere Änderungen.",
+        );
+        let parts = set.parts();
+        assert!(parts.len() > 2);
+        for (at, part) in parts.iter().enumerate() {
+            assert!(length(part) <= PART_LIMIT);
+            assert!(part.contains(&format!("Part {} of {}.", at + 1, parts.len())));
+            let next = format!("The next part is `rules:///assembled/{}`.", at + 2);
+            assert_eq!(part.contains(&next), at + 1 < parts.len());
+            assert!(part.contains("\n## Rules (binding)\n\n- The"), "{at}");
+        }
+        let text = parts.concat();
+        for number in 0..1000 {
+            let id = format!("`test.rule-{number:04}`");
+            assert_eq!(text.matches(&id).count(), 1, "{id}");
+        }
+        assert_eq!(text.matches("- A note.").count(), 1);
+        assert!(length(&parts[0]) > PART_LIMIT - 500, "a part is filled");
+    }
+
+    #[test]
+    fn a_text_is_split_only_when_it_is_longer_than_the_limit() {
+        let one = |size: usize| set(1, &"ü".repeat(size)).parts();
+        let characters = |text: &str| text.char_indices().count();
+        let rest = characters(&one(0)[0]);
+        let full = one(PART_LIMIT - rest);
+        assert_eq!((full.len(), characters(&full[0])), (1, PART_LIMIT));
+        assert_eq!(one(PART_LIMIT - rest + 1).len(), 2);
+    }
+
+    #[test]
+    fn a_part_that_is_not_there_is_an_error() {
+        let set = set(1, "The assistant shall stop.");
+        assert_eq!(set.part(1).unwrap(), set.parts()[0]);
+        assert!(set.part(0).is_err() && set.part(2).is_err());
+    }
 }

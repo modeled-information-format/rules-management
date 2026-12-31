@@ -13,6 +13,13 @@ check: fmt-check rust-checks coverage msrv deny docs-lint
 [private]
 rust-checks: lint doc-build no-template-crate
 
+# Everything, with the slow checks that are not in `check`
+gate: check speed
+
+# 1,000 documents in less than one second
+speed:
+    cargo test --release -p rules-management-cli --test commands -- --ignored --exact commands::a_thousand_documents_take_less_than_a_second
+
 test:
     cargo test --workspace --all-features
 
