@@ -88,9 +88,15 @@ impl Git<'_> {
     /// tag with the same name would win over it.
     fn trunk(&self, named: Option<&str>) -> Result<Option<(String, String)>, EngineError> {
         let name = named.unwrap_or("origin/HEAD");
-        let candidates = [format!("refs/remotes/{name}"), format!("refs/heads/{name}")];
-        let own_branch = usize::from(named.is_some());
-        for reference in candidates.into_iter().take(1 + own_branch) {
+        let is_full = ["refs/remotes/", "refs/heads/"]
+            .iter()
+            .any(|one| name.starts_with(one));
+        let candidates = match named {
+            _ if is_full => vec![name.to_owned()],
+            Some(_) => vec![format!("refs/remotes/{name}"), format!("refs/heads/{name}")],
+            None => vec![format!("refs/remotes/{name}")],
+        };
+        for reference in candidates {
             let commit = format!("{reference}^{{commit}}");
             let found = self.output(&["rev-parse", "--verify", "--quiet", &commit])?;
             if found.status.success() {

@@ -500,6 +500,15 @@ mod commands {
         assert!(text.contains("`rust.no-unwrap`, project"), "{text}");
         let named = ["show", "--git-trunk", "--git-trunk-ref", "origin/main"];
         assert_eq!(shown(&place.run(&named)), expected);
+        for (full, is_found) in [
+            ("refs/remotes/origin/main", true),
+            ("refs/heads/main", true),
+            ("refs/tags/origin/main", false),
+        ] {
+            let text = shown(&place.run(&["show", "--git-trunk", "--git-trunk-ref", full]));
+            let is_read = text.contains(&format!("Project rules: {full} at "));
+            assert_eq!(is_read, is_found, "{text}");
+        }
     }
 
     #[cfg(unix)]
