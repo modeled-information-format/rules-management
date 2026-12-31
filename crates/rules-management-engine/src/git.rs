@@ -188,26 +188,25 @@ pub fn read_trunk(root: &Path, named: Option<&str>) -> Result<Trunk, EngineError
         None => git.text(&["rev-parse", "--abbrev-ref", &reference])?,
     };
     let listed = git.text(&["ls-tree", "-r", "-z", &id, "--", CONFIG])?;
-    let files = match read_files(&git, &listed)? {
+    let files = match read_files(&git, &listed, true)? {
         Ok(files) => files,
         Err(why) => return Ok(Trunk::Absent(format!("`{branch}` {why}"))),
     };
-    let is_refused = files.rules.refused.iter().any(|(path, _)| path == FILE);
-    if files.config.is_none() && !is_refused {
-        return Ok(Trunk::Absent(format!("`{branch}` has no project file")));
-    }
     let date = git.text(&["rev-list", "-1", "--no-commit-header", "--format=%cs", &id])?;
     Ok(Trunk::Found(Commit { branch, id, date }, files))
 }
 
 /// Reads what `ls-tree -z` listed: `<mode> <type> <id>`, a tab, and the path.
-/// Else, why they cannot be read.
+/// Else, why they cannot be read. With `needs_file`, a missing project file is
+/// such a reason, and no content is read.
 fn read_files(
     git: &Git<'_>,
     listed: &str,
+    needs_file: bool,
 ) -> Result<Result<ProjectFiles, &'static str>, EngineError> {
     let mut files = ProjectFiles::default();
     let mut wanted = Vec::new();
+    let mut has_file = false;
     for line in listed.split('\0') {
         let Some((about, path)) = line.split_once('\t') else {
             continue;
@@ -221,6 +220,7 @@ fn read_files(
         }
         let in_rules = Path::new(path).strip_prefix(RULES).ok();
         let is_rule = in_rules.is_some_and(|one| !is_hidden(one) && (is_document(one) || !is_file));
+        has_file |= path == FILE;
         if path != FILE && !is_rule {
             continue;
         }
@@ -231,6 +231,9 @@ fn read_files(
                 files.rules.refused.push((path.to_owned(), why.to_owned()));
             },
         }
+    }
+    if needs_file && !has_file {
+        return Ok(Err("has no project file"));
     }
     let (paths, ids): (Vec<String>, Vec<String>) = wanted.into_iter().unzip();
     for (path, content) in paths.into_iter().zip(git.objects(&ids)?) {
@@ -266,30 +269,47 @@ pub fn read_index(root: &Path, index: Option<&Path>) -> Result<Option<ProjectFil
     };
     let listed = String::from_utf8_lossy(&listed);
     let lines: Vec<String> = listed.split('\0').filter_map(as_tree).collect();
-    Ok(read_files(&git, &lines.join("\0"))?.ok())
+    Ok(read_files(&git, &lines.join("\0"), false)?.ok())
 }
 
-/// What starts a comment in a message.
-pub fn comment(folder: &Path) -> Result<String, EngineError> {
-    let names = ["config", "--get-regexp", r"^core\.comment(char|string)$"];
-    let found = Git { folder }.output(&names)?;
-    let found = String::from_utf8_lossy(&found.stdout);
-    let last = found.lines().last().and_then(|line| line.split_once(' '));
-    // With `auto`, Git takes this one unless the message has it.
-    let set = last.map(|(_, value)| value).filter(|one| *one != "auto");
-    Ok(set.unwrap_or("#").to_owned())
+/// What the settings say about messages.
+pub struct MessageSettings {
+    /// What starts a comment, or `auto`.
+    pub comment: Option<String>,
+    /// What Git takes out of a message.
+    pub cleanup: Option<String>,
+    /// The file that each message starts with.
+    pub template: Option<PathBuf>,
 }
 
-/// The file that the settings name as the start of each message.
-pub fn template(folder: &Path) -> Result<Option<PathBuf>, EngineError> {
-    let found = Git { folder }.output(&["config", "--type=path", "--get", "commit.template"])?;
-    let path = String::from_utf8_lossy(&found.stdout).trim().to_owned();
-    Ok((!path.is_empty()).then(|| folder.join(path)))
+/// Reads the settings about messages.
+pub fn message_settings(folder: &Path) -> Result<MessageSettings, EngineError> {
+    let git = Git { folder };
+    let last = |arguments: &[&str]| -> Result<Option<String>, EngineError> {
+        let found = git.output(&[&["config"], arguments].concat())?;
+        let found = String::from_utf8_lossy(&found.stdout);
+        Ok(found.lines().last().map(ToOwned::to_owned))
+    };
+    let comment = last(&["--get-regexp", r"^core\.comment(char|string)$"])?;
+    let comment = comment.and_then(|line| Some(line.split_once(' ')?.1.to_owned()));
+    let template = last(&["--type=path", "--get", "commit.template"])?;
+    Ok(MessageSettings {
+        comment,
+        cleanup: last(&["--get", "commit.cleanup"])?,
+        template: template.map(|path| folder.join(path)),
+    })
 }
 
-/// `message` with the trailer where Git expects it.
-pub fn with_trailer(message: &[u8], comment: &str, trailer: &str) -> Result<Vec<u8>, EngineError> {
+/// `message` with the trailer where Git expects it. Without `comment`, each line
+/// is text.
+pub fn with_trailer(
+    message: &[u8],
+    comment: Option<&str>,
+    trailer: &str,
+) -> Result<Vec<u8>, EngineError> {
     let mut command = Command::new("git");
+    // Git needs one, so it gets a character that no message has.
+    let comment = comment.unwrap_or("\u{1}");
     command.args(["-c", &format!("core.commentChar={comment}")]);
     command.args(["interpret-trailers", "--no-divider", "--where", "end"]);
     command.args(["--if-exists", "replace", "--if-missing", "add"]);

@@ -103,6 +103,7 @@ mod commands {
     fn isolate(command: &mut Command) {
         command.env("GIT_CONFIG_NOSYSTEM", "1");
         command.env("GIT_CONFIG_GLOBAL", "/dev/null");
+        command.env_remove("GIT_EDITOR");
     }
 
     fn write(path: &Path, text: &str) {
@@ -900,5 +901,87 @@ mod commands {
         assert_eq!(shown(&output), "");
         let text = fs::read_to_string(place.project.join("message")).unwrap();
         assert_eq!(text, "one\n\nAI-Rules: project@this\n");
+    }
+
+    #[test]
+    fn a_message_from_the_command_line_has_no_comments() {
+        let place = with_hook("no-comments");
+        assert_eq!(trailer(&place, &["-m", "#123 fix"]), "project@this");
+        assert_eq!(
+            trailer(&place, &["-m", "fix\n\nWhy.\n#123"]),
+            "project@this"
+        );
+        let text = place.git(&place.project, &["log", "-1", "--format=%B"]);
+        assert_eq!(text, "fix\n\nWhy.\n#123\n\nAI-Rules: project@this");
+        place.git(&place.project, &["config", "commit.cleanup", "whitespace"]);
+        place.write("editor", "#!/bin/sh\necho '#4 fix' > \"$1\"\n");
+        let editor = ["-c", "core.editor=sh editor"];
+        let commit = ["commit", "-q", "--allow-empty"];
+        place.git(&place.project, &[&editor[..], &commit].concat());
+        let text = place.git(&place.project, &["log", "-1", "--format=%B"]);
+        assert_eq!(text, "#4 fix\n\nAI-Rules: project@this");
+    }
+
+    /// Commits with an editor that changes nothing, and gives whether Git made it.
+    fn is_made(place: &Place, arguments: &[&str], editor: &str) -> bool {
+        let count = || place.git(&place.project, &["rev-list", "--count", "HEAD"]);
+        let before = count();
+        let mut command = Command::new("git");
+        command.current_dir(&place.project).env("HOME", &place.home);
+        isolate(&mut command);
+        command.env("GIT_EDITOR", editor);
+        command.args(["-c", "user.name=Ana", "-c", "user.email=ana@example.com"]);
+        command.args(arguments).output().unwrap();
+        count() != before
+    }
+
+    #[test]
+    fn git_still_stops_a_commit_that_nobody_wrote() {
+        let place = with_hook("nobody");
+        for editor in ["true", ":"] {
+            for sign in [
+                &["commit", "--allow-empty"][..],
+                &["commit", "--allow-empty", "-s"],
+            ] {
+                assert!(!is_made(&place, sign, editor), "{sign:?} {editor}");
+            }
+        }
+        // Git takes another character when a line starts with the usual one.
+        place.git(&place.project, &["config", "core.commentChar", "auto"]);
+        place.write("template", "#1\n");
+        let give_up = "sh -c 'sed -i.bak \"/^#1/d\" \"$1\"' -";
+        let arguments = ["commit", "--allow-empty", "-t", "template"];
+        assert!(!is_made(&place, &arguments, give_up));
+        place.git(&place.project, &["config", "core.commentChar", "#"]);
+        place.git(&place.project, &["config", "commit.template", "template"]);
+        place.write("template", "Subject:\n");
+        assert!(!is_made(&place, &["commit", "--allow-empty", "-s"], "true"));
+        assert!(is_made(
+            &place,
+            &["commit", "--allow-empty"],
+            "sh -c 'echo x >> \"$1\"' -"
+        ));
+    }
+
+    #[test]
+    fn a_trunk_without_a_project_file_needs_no_content() {
+        let place = Place::with_trunk("partial-no-file");
+        place.git(&place.project, &["rm", "-q", FILE]);
+        place.git(&place.project, &["commit", "-qm", "remove"]);
+        place.git(&place.project, &["push", "-q", "origin", "lower:main"]);
+        let upstream = place.home.join("upstream.git");
+        place.git(&upstream, &["config", "uploadpack.allowFilter", "true"]);
+        let url = format!("file://{}", upstream.display());
+        let clone = [
+            "clone",
+            "-q",
+            "--no-checkout",
+            "--filter=blob:none",
+            &url,
+            "partial",
+        ];
+        place.git(&place.home, &clone);
+        let output = place.run_in(&place.home.join("partial"), &["show", "--git-trunk"]);
+        assert!(shown(&output).contains("has no project file"));
     }
 }

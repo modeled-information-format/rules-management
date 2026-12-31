@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::assembly::{AssembledSet, Origin};
 use crate::error::EngineError;
 use crate::folder::unreadable;
+use crate::git::MessageSettings;
 use crate::layer::Layer;
 
 /// The name of the trailer.
@@ -25,6 +26,8 @@ pub struct NewCommit {
     pub index: Option<PathBuf>,
     /// A folder in the repository.
     pub folder: PathBuf,
+    /// Whether the message went through an editor.
+    pub is_edited: bool,
 }
 
 /// Where the project's own rules can be read again.
@@ -78,15 +81,108 @@ pub fn value(
     Ok(parts.join(" "))
 }
 
-/// What Git keeps of a message that was edited: no comments, and nothing below
-/// the line with the scissors.
-pub fn kept(message: &[u8], comment: &str) -> Vec<u8> {
-    let lines = message.split(|byte| *byte == b'\n');
-    let lines = lines.take_while(|line| !line.ends_with(SCISSORS));
-    let lines: Vec<&[u8]> = lines
-        .filter(|line| !line.starts_with(comment.as_bytes()))
-        .collect();
-    lines.join(&b'\n').trim_ascii().to_vec()
+/// A message as Git reads it.
+pub struct Message<'a> {
+    /// The text, with its comments.
+    pub text: &'a [u8],
+    /// The line with the scissors and what is below it, which Git drops.
+    pub rest: &'a [u8],
+    /// What starts a comment. Without it, each line is text.
+    pub comment: Option<String>,
+    /// Whether it went through an editor.
+    pub is_edited: bool,
+}
+
+impl<'a> Message<'a> {
+    /// Reads a message by the rules of Git. It takes comments out only after an
+    /// editor, and only if the settings do not keep them.
+    pub fn new(
+        message: &'a [u8],
+        is_edited: bool,
+        settings: &MessageSettings,
+    ) -> Result<Self, EngineError> {
+        let (text, rest) = cut(message);
+        let start = match settings.comment.as_deref() {
+            Some("auto") => guess(text, rest),
+            other => Some(other.unwrap_or("#").to_owned()),
+        };
+        // An editor that is set to `:` looks like none, but Git has then written
+        // its help, which has lines with nothing but the start of a comment.
+        let has_help = |start: &String| lines(text).any(|line| line == start.as_bytes());
+        if !is_edited && !start.as_ref().is_some_and(has_help) {
+            return Ok(Self {
+                text: message,
+                rest: b"",
+                comment: None,
+                is_edited: false,
+            });
+        }
+        let keeps = ["whitespace", "verbatim", "scissors"];
+        let is_kept = |one: &str| keeps.contains(&one);
+        let comment = if settings.cleanup.as_deref().is_some_and(is_kept) {
+            None
+        } else if start.is_none() {
+            return Err(failed("it is not clear which lines are comments"));
+        } else {
+            start
+        };
+        Ok(Self {
+            text,
+            rest,
+            comment,
+            is_edited: true,
+        })
+    }
+
+    /// Whether nobody wrote anything. A sign-off does not count, as for Git.
+    pub fn is_empty(&self) -> bool {
+        self.written(self.text).is_empty()
+    }
+
+    /// Whether `template` says the same.
+    pub fn is_like(&self, template: &[u8]) -> bool {
+        self.written(self.text) == self.written(template)
+    }
+
+    fn written(&self, text: &[u8]) -> Vec<u8> {
+        let is_comment = |line: &[u8]| {
+            let start = self.comment.as_ref();
+            start.is_some_and(|start| line.starts_with(start.as_bytes()))
+        };
+        let written: Vec<&[u8]> = lines(text)
+            .filter(|line| !is_comment(line) && !line.starts_with(b"Signed-off-by: "))
+            .collect();
+        written.join(&b'\n').trim_ascii().to_vec()
+    }
+}
+
+fn lines(text: &[u8]) -> impl DoubleEndedIterator<Item = &[u8]> {
+    text.split(|byte| *byte == b'\n')
+}
+
+/// Parts a message before the line with the scissors.
+fn cut(message: &[u8]) -> (&[u8], &[u8]) {
+    let whole = message.split_inclusive(|byte| *byte == b'\n');
+    let before = whole.take_while(|line| !line.trim_ascii_end().ends_with(SCISSORS));
+    let length = before.map(<[u8]>::len).sum();
+    message.split_at_checked(length).unwrap_or((message, b""))
+}
+
+/// The start of a comment that Git chose by itself: the first of these that no
+/// line had. Nothing if that is not clear.
+fn guess(text: &[u8], rest: &[u8]) -> Option<String> {
+    let start = |line: &[u8]| {
+        let first = char::from(*line.first()?);
+        "#;@!$%^&|:".contains(first).then(|| first.to_string())
+    };
+    if !rest.is_empty() {
+        return start(rest);
+    }
+    // The help of Git is at the end.
+    let last = lines(text).rev().find(|line| !line.trim_ascii().is_empty());
+    let found = last.and_then(start);
+    let has_other = found.is_none() && lines(text).any(|line| start(line).is_some());
+    (!has_other).then(|| found.unwrap_or_else(|| "#".to_owned()))
 }
 
 /// The message without the trailers that this program made. A squash can leave
@@ -161,11 +257,39 @@ mod tests {
         }
     }
 
+    fn is_empty(text: &str, is_edited: bool, comment: &str, cleanup: Option<&str>) -> Option<bool> {
+        let settings = MessageSettings {
+            comment: Some(comment.to_owned()),
+            cleanup: cleanup.map(ToOwned::to_owned),
+            template: None,
+        };
+        let message = Message::new(text.as_bytes(), is_edited, &settings);
+        message.ok().map(|message| message.is_empty())
+    }
+
     #[test]
-    fn comments_and_the_changes_are_no_message() {
-        let text =
-            b"\n# On branch main\n# ------------------------ >8 ------------------------\n+a\n";
-        assert_eq!(kept(text, "#"), b"");
-        assert_eq!(kept(b"; note\n# title\n", ";"), b"# title");
+    fn a_message_is_empty_when_git_says_so() {
+        let changes = "\n; ------------------------ >8 ------------------------\n+a\n";
+        for (text, is_edited, comment, cleanup, expected) in [
+            ("\n# On\n", true, "#", None, Some(true)),
+            ("\n# On\n", true, "#", Some("whitespace"), Some(false)),
+            ("#1 fix", false, "#", None, Some(false)),
+            ("\n# On\n#\n# a\n", false, "#", None, Some(true)),
+            ("# title\n", true, ";", None, Some(false)),
+            (changes, true, ";", None, Some(true)),
+            (changes, true, "auto", Some("scissors"), Some(true)),
+            ("\nSigned-off-by: a\n", true, "#", None, Some(true)),
+            ("\n; On\n", true, "auto", None, Some(true)),
+            ("#1\n\n; On\n", true, "auto", None, Some(false)),
+            ("fix\n", true, "auto", None, Some(false)),
+            ("; On\n\nfix\n", true, "auto", None, None),
+            ("; one\n\nfix\n", false, "auto", None, Some(false)),
+        ] {
+            let found = is_empty(text, is_edited, comment, cleanup);
+            assert_eq!(
+                found, expected,
+                "{text:?} {is_edited} {comment} {cleanup:?}"
+            );
+        }
     }
 }

@@ -15,7 +15,7 @@ use crate::layer::{Fault, Layer};
 use crate::pending::changes;
 use crate::project::{PROJECT, Project, ProjectFiles};
 use crate::scale;
-use crate::trailer::{self, NewCommit, Pointer};
+use crate::trailer::{self, Message, NewCommit, Pointer};
 
 /// The name of the user's layer.
 const USER: &str = "user";
@@ -156,22 +156,24 @@ impl Engine {
         }
         let folder = &commit.folder;
         let before = trailer::read(&commit.message)?;
-        let message = trailer::without_old(&before);
-        let comment = git::comment(folder)?;
-        let kept = trailer::kept(&message, &comment);
-        // Git stops a commit without a message, and a trailer would hide that.
-        if kept.is_empty() {
+        let settings = git::message_settings(folder)?;
+        let without_old = trailer::without_old(&before);
+        let message = Message::new(&without_old, commit.is_edited, &settings)?;
+        // Git stops these two, and a trailer would make it go on.
+        if message.is_empty() {
             return Err(trailer::failed("the message is empty"));
         }
-        let template = git::template(folder)?.and_then(|path| std::fs::read(path).ok());
-        if template.is_some_and(|text| trailer::kept(&text, &comment) == kept) {
+        let template = settings.template.filter(|_| message.is_edited);
+        let template = template.and_then(|path| std::fs::read(path).ok());
+        if template.is_some_and(|text| message.is_like(&text)) {
             return Err(trailer::failed("the message is the unchanged template"));
         }
         let set = self.assemble(sources, View::InForce, today)?;
         let pointer = self.pointer(sources, commit, &set.origin)?;
         let value = trailer::value(&set, pointer, &sources.organization, USER)?;
         let line = format!("{}: {value}", trailer::KEY);
-        let after = git::with_trailer(&message, &comment, &line)?;
+        let mut after = git::with_trailer(message.text, message.comment.as_deref(), &line)?;
+        after.extend(message.rest);
         trailer::replace(&commit.message, &after)
     }
 

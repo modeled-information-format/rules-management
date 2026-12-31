@@ -111,6 +111,8 @@ pub fn record(args: &SourceArgs, message: PathBuf) -> Result<(), EngineError> {
         // Git makes a commit of some files from an index of its own.
         index: std::env::var_os("GIT_INDEX_FILE").map(PathBuf::from),
         folder: absolute(Path::new("."))?,
+        // Git tells a hook in this way that it opens no editor.
+        is_edited: std::env::var_os("GIT_EDITOR").is_none_or(|editor| editor != ":"),
     };
     Engine::new()?.record(&sources, &commit, today())
 }

@@ -70,7 +70,8 @@ An option on the command line wins over the user's file. Of two switches that di
 | `+personal` | If the set has an entry of the user | Nothing else about it is recorded |
 
 `record` finds the repository from the current folder, and not from `GIT_DIR`. If it cannot make the trailer, it prints a problem, leaves `FILE` as it is, and
-ends with 0. An empty message and an unchanged `commit.template` get no trailer. A template named with `git commit -t` is not recognized.
+ends with 0. An empty message, one with only a sign-off, and an unchanged `commit.template` get no trailer. A template named with `git commit -t` and a
+form named with `git commit --cleanup` are not recognized. With `core.commentChar=auto`, a message has no trailer if it is not clear which lines are comments.
 
 Commits for which Git 2.56.1 did not run a `commit-msg` hook in a test, so they get no new trailer:
 
@@ -85,6 +86,7 @@ Commits for which Git 2.56.1 did not run a `commit-msg` hook in a test, so they 
 | Name | Type | Default | Description |
 |---|---|---|---|
 | `HOME` | Full path | None | The home folder. `USERPROFILE` is read if it is not set |
+| `GIT_EDITOR` | Command | None | The value `:` tells `record` that the message went through no editor. Git sets it for a hook |
 | `GIT_INDEX_FILE` | Path | The index of the repository | The index that `record` compares with. Git sets it for a hook |
 | `XDG_CONFIG_HOME` | Full path | `~/.config` | The folder above the user's file |
 | `XDG_DATA_HOME` | Full path | `~/.local/share` | The folder above the user's rules |
