@@ -248,7 +248,7 @@ Each part is a pointer, and not only a checksum, so the rules can be read again:
 |---|---|
 | `project@<commit>` | `git show <commit>:.config/rules-management/rules/<file>`. The same commit holds the project file with the categories |
 | `project@this` | The same, with the commit that has the trailer. A commit cannot hold its own ID |
-| `project@modified` | Not possible: the rule files had changes that were not in the commit |
+| `project@modified` | Not possible: the rules were not the ones in the commit |
 | `<layer>@sha256:<digest>` | The artifact with that digest, while the registry keeps it |
 | `+personal` | Only the author has them, and they may have changed since |
 
@@ -256,6 +256,8 @@ Each part is a pointer, and not only a checksum, so the rules can be read again:
 - A commit of the trunk stays valid after a squash merge. After `git merge --squash` with the default message, the text of the trailer was
   there, but Git no longer read it as a trailer. A squash also makes `this` point to the squashed commit. The squash merge of GitHub was
   not tested.
+- The hook is `commit-msg`, because Git runs it after the message is edited. Git does not run it for `--no-verify`, for a revert without an
+  edit, or for a squash in an interactive rebase. (Tested on 2026-12-31 with Git 2.56.1)
 - Nothing proves that a set put together again is the one that was served. The version of the program is not recorded.
 - The record shows which rules were available. It does not show that an assistant read or followed them.
 
@@ -332,3 +334,7 @@ tests that a held lock always wins. A real Claude Code session tests the hook an
 | D41 | The trunk is a branch. A tag with the same name does not count | Derived from 2.7: a tag needs no review |
 | D42 | A waiver with an `effective_date` counts from that day | Derived from the trait `renewable` |
 | D43 | If the trunk has a link in place of `.config` or of the folder in it, the working folder decides, and the text says so | Derived from 2.8 |
+| D44 | `this` means that the commit gives the same rules, not the same bytes. Git may change line ends | Derived from 9.2 |
+| D45 | An empty message or an unchanged template gets no trailer, because Git would then make a commit that was given up | Derived from 9.4 |
+| D46 | `record` ends with 0 when it cannot make the trailer | Derived from 9.4 |
+| D47 | A project outside the repository of the commit gets no trailer | Derived from 9.2: the ID would name a commit of another repository |

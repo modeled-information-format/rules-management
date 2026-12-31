@@ -8,6 +8,12 @@
 | [Design](specs/rules-management/design.md) | How it does it, and the decision log |
 | [Tasks](specs/rules-management/tasks.md) | The phases and their gates |
 
+## How-to guides
+
+| Page | Holds |
+|---|---|
+| [Record the rules in each commit](how-to/record-rules-in-commits.md) | The trailer and its Git hook |
+
 ## Reference
 
 | Page | Holds |

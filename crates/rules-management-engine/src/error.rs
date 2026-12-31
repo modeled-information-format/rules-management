@@ -76,8 +76,14 @@ pub enum EngineError {
         /// The cause.
         source: std::io::Error,
     },
+    /// The trailer of a commit could not be made.
+    #[error("no trailer was added to the commit: {message}")]
+    Trailer {
+        /// What is wrong.
+        message: String,
+    },
     /// Git could not be used.
-    #[error("cannot read the trunk with git: {message}")]
+    #[error("git failed: {message}")]
     Git {
         /// What git said.
         message: String,
@@ -203,12 +209,20 @@ impl EngineError {
                 5,
                 "check that the disk has room and that the target can be written",
             ),
+            // The commit goes on, so this is no failure of the program.
+            Self::Trailer { .. } => (
+                "trailer-not-added",
+                "No trailer was added",
+                422,
+                0,
+                "correct what the message names, then amend the commit",
+            ),
             Self::Git { .. } => (
                 "git-failed",
                 "Git failed",
                 500,
                 5,
-                "correct what git reports, or turn trunk reading off with --no-git-trunk",
+                "correct what git reports, or turn off what needs it with --no-git-trunk and --no-git-trailer",
             ),
             Self::Ontology { .. } => (
                 "ontology-unusable",

@@ -22,7 +22,8 @@ The program `rules-management` checks and prints the rules and preferences for A
 ```text
 rules-management check [SOURCE OPTIONS] [--format FORMAT]
 rules-management show  [SOURCE OPTIONS] [--working] [--part NUMBER] [--format FORMAT]
-rules-management hook [--format FORMAT]
+rules-management record [SOURCE OPTIONS] FILE
+rules-management hook  [--format FORMAT]
 ```
 
 ## Commands
@@ -31,38 +32,64 @@ rules-management hook [--format FORMAT]
 |---|---|---|
 | `check` | Every layer and the project file, in the working folder and, with trunk reading on, on the trunk | Every fault |
 | `show` | The same | The rules for the project |
+| `record` | The same, the index, and the commit message in `FILE` | Nothing. It adds [the trailer](#the-trailer) to `FILE`, if the trailer is on |
 | `hook` | Nothing | Where the rules are, for a session start |
 
 ## Command options
 
 | Option | Command | Type | Default | Description |
 |---|---|---|---|---|
-| `--format` | All | `pretty` or `json` | `show`: `pretty`. Others: `pretty` on a terminal, else `json` | The form of the output. The JSON of `hook` is the form that Claude Code reads |
+| `--format` | `check`, `show`, `hook` | `pretty` or `json` | `show`: `pretty`. Others: `pretty` on a terminal, else `json` | The form of the output. The JSON of `hook` is the form that Claude Code reads |
 | `--working` | `show` | Flag | Off | Uses the project's files in the working folder, also with trunk reading on |
 | `--part` | `show` | Number from 1 | 1 | The part to print. A text of more than 25,000 characters has several, and each part says how many |
 
 ## Source options
 
-They belong to `check` and `show`, and stand after the command.
+They belong to `check`, `show` and `record`, and stand after the command.
 
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `--project` | Folder | The nearest folder upward, below the home folder, with a project file or a `.git`; else the current folder | The project. The home folder is never a project, nor is another folder whose `.config` holds the user's own file |
 | `--git-trunk`, `--no-git-trunk` | Flags | Off | Reads the project's rules from the trunk. Runs `git`, and never fetches |
 | `--git-trunk-ref` | Git ref | The branch that `origin/HEAD` names | The trunk: a branch, and never a tag. An error if trunk reading is off |
-| `--git-trailer`, `--no-git-trailer` | Flags | Off | No command uses it yet |
+| `--git-trailer`, `--no-git-trailer` | Flags | Off | Lets `record` add the trailer. Runs `git` |
 
 An option on the command line wins over the user's file. Of two switches that disagree, the last one wins.
+
+## The trailer
+
+`record` adds one line to a commit message, and replaces its own older ones. Example: `AI-Rules: project@this example-org@sha256:41ab +personal`
+
+| Part | Present | Description |
+|---|---|---|
+| `project@ID` | Rules read from the trunk | The full ID of the trunk's commit |
+| `project@this` | Rules read from the working folder | The commit with the trailer has the same rules |
+| `project@modified` | Rules read from the working folder | The commit has other rules, or none |
+| `project@none` | Always possible | The project has no project file and no rules |
+| `LAYER@DIGEST` | For each organization layer | The digest of its artifact |
+| `+personal` | If the set has an entry of the user | Nothing else about it is recorded |
+
+`record` finds the repository from the current folder, and not from `GIT_DIR`. If it cannot make the trailer, it prints a problem, leaves `FILE` as it is, and
+ends with 0. An empty message and an unchanged `commit.template` get no trailer. A template named with `git commit -t` is not recognized.
+
+Commits for which Git 2.56.1 did not run a `commit-msg` hook in a test, so they get no new trailer:
+
+| Command | Result |
+|---|---|
+| `git commit --no-verify` | No trailer |
+| `git revert --no-edit` | No trailer |
+| `git rebase -i` with `squash` | The trailers of the squashed commits stay in the text. Git reads the last one |
 
 ## Environment variables
 
 | Name | Type | Default | Description |
 |---|---|---|---|
 | `HOME` | Full path | None | The home folder. `USERPROFILE` is read if it is not set |
+| `GIT_INDEX_FILE` | Path | The index of the repository | The index that `record` compares with. Git sets it for a hook |
 | `XDG_CONFIG_HOME` | Full path | `~/.config` | The folder above the user's file |
 | `XDG_DATA_HOME` | Full path | `~/.local/share` | The folder above the user's rules |
 
-A value that is empty or not a full path is ignored.
+A value of `HOME` or of an `XDG` variable that is empty or not a full path is ignored.
 
 ## Files
 
@@ -104,7 +131,7 @@ A key that is not in these tables is an error. `git` and `layers` are errors in 
 
 | Code | Description |
 |---|---|
-| 0 | Done |
+| 0 | Done. Also when `record` could not add a trailer |
 | 1 | `check` found a fault |
 | 2 | The command line is wrong, or there is no such part |
 | 4 | A file or folder is missing or not valid |
@@ -119,4 +146,5 @@ Each problem behind the codes 2 to 70 is described in [errors](errors.md), excep
 rules-management check --format pretty
 rules-management show --git-trunk
 rules-management show --project ../example-service --part 2
+rules-management record .git/COMMIT_EDITMSG
 ```

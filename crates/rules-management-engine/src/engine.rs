@@ -10,11 +10,12 @@ use crate::checker::Checker;
 use crate::config::GitSettings;
 use crate::error::EngineError;
 use crate::folder::read_documents;
-use crate::git::{Trunk, read_trunk};
+use crate::git::{self, Trunk, read_trunk};
 use crate::layer::{Fault, Layer};
 use crate::pending::changes;
 use crate::project::{PROJECT, Project, ProjectFiles};
 use crate::scale;
+use crate::trailer::{self, NewCommit, Pointer};
 
 /// The name of the user's layer.
 const USER: &str = "user";
@@ -135,6 +136,77 @@ impl Engine {
             None => {},
         }
         Ok(set)
+    }
+
+    /// Adds the trailer to the message of a commit that is being made. Does
+    /// nothing if the trailer is off.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the trailer cannot be made or written. The message is
+    /// then as it was.
+    pub fn record(
+        &mut self,
+        sources: &Sources,
+        commit: &NewCommit,
+        today: Date,
+    ) -> Result<(), EngineError> {
+        if !sources.git.trailer {
+            return Ok(());
+        }
+        let folder = &commit.folder;
+        let before = trailer::read(&commit.message)?;
+        let message = trailer::without_old(&before);
+        let comment = git::comment(folder)?;
+        let kept = trailer::kept(&message, &comment);
+        // Git stops a commit without a message, and a trailer would hide that.
+        if kept.is_empty() {
+            return Err(trailer::failed("the message is empty"));
+        }
+        let template = git::template(folder)?.and_then(|path| std::fs::read(path).ok());
+        if template.is_some_and(|text| trailer::kept(&text, &comment) == kept) {
+            return Err(trailer::failed("the message is the unchanged template"));
+        }
+        let set = self.assemble(sources, View::InForce, today)?;
+        let pointer = self.pointer(sources, commit, &set.origin)?;
+        let value = trailer::value(&set, pointer, &sources.organization, USER)?;
+        let line = format!("{}: {value}", trailer::KEY);
+        let after = git::with_trailer(&message, &comment, &line)?;
+        trailer::replace(&commit.message, &after)
+    }
+
+    /// Where the project's rules can be read again, if not on the trunk.
+    fn pointer(
+        &mut self,
+        sources: &Sources,
+        commit: &NewCommit,
+        origin: &Origin,
+    ) -> Result<Pointer, EngineError> {
+        let Some(root) = &sources.project else {
+            return Ok(Pointer::None);
+        };
+        if git::top_level(root)? != git::top_level(&commit.folder)? {
+            let why = "the project is not in the repository of the commit";
+            return Err(trailer::failed(why));
+        }
+        if matches!(origin, Origin::Trunk { .. }) {
+            return Ok(Pointer::This);
+        }
+        let files = ProjectFiles::from_folder(root)?;
+        if files.config.is_none() && files.rules.documents.is_empty() {
+            return Ok(Pointer::None);
+        }
+        let Some(staged) = git::read_index(root, commit.index.as_deref())? else {
+            return Ok(Pointer::Modified);
+        };
+        // What the files say counts: Git may have changed their line ends.
+        let working = Project::read(files, &mut self.checker);
+        let is_same = Project::read(staged, &mut self.checker) == working;
+        Ok(if is_same {
+            Pointer::This
+        } else {
+            Pointer::Modified
+        })
     }
 
     fn shared(&mut self, sources: &Sources) -> Result<Vec<Layer>, EngineError> {

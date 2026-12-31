@@ -42,6 +42,12 @@ pub fn fail(problem: &Problem) -> ExitCode {
     ExitCode::from(problem.exit_code)
 }
 
+/// Prints a problem that does not stop the caller.
+pub fn warn(mut problem: Problem) -> ExitCode {
+    problem.exit_code = 0;
+    fail(&problem)
+}
+
 /// `value` as JSON, with a line end.
 pub fn json(value: &impl serde::Serialize) -> String {
     serde_json::to_string_pretty(value).unwrap_or_default() + "\n"

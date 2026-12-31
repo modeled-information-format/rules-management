@@ -18,6 +18,7 @@ mod problem;
 mod project;
 mod scale;
 mod text;
+mod trailer;
 
 pub use assembly::{AssembledSet, Origin, Selected, Undecided};
 pub use categories::{Categories, Category};
@@ -30,3 +31,4 @@ pub use layer::{Fault, Layer};
 pub use problem::{Applicability, Problem, SuggestedFix};
 pub use scale::{RiskScale, Tier};
 pub use text::PART_LIMIT;
+pub use trailer::NewCommit;

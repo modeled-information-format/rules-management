@@ -18,6 +18,12 @@ fn main() -> ExitCode {
             part,
             format,
         } => commands::show(&sources, working, part, format),
+        args::Command::Record { sources, message } => {
+            return match commands::record(&sources, message) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => output::warn(error.problem()),
+            };
+        },
         args::Command::Hook { format } => Ok(commands::hook(format)),
     };
     match result {

@@ -1,10 +1,12 @@
 //! The commands.
 
 use std::io::IsTerminal;
+use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
+use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use rules_management_engine::{Engine, EngineError, Folders, Sources, UserFile, View};
+use rules_management_engine::{Engine, EngineError, Folders, NewCommit, Sources, UserFile, View};
 use serde_json::json;
 
 use crate::args::{Format, SourceArgs};
@@ -25,6 +27,19 @@ fn by_terminal(format: Option<Format>) -> Format {
     })
 }
 
+fn unreadable(path: &Path, source: std::io::Error) -> EngineError {
+    let path = path.display().to_string();
+    EngineError::Read { path, source }
+}
+
+fn absolute(path: &Path) -> Result<PathBuf, EngineError> {
+    std::path::absolute(path).map_err(|source| unreadable(path, source))
+}
+
+fn today() -> Date {
+    TimeZone::UTC.to_datetime(Timestamp::now()).date()
+}
+
 fn sources(args: &SourceArgs) -> Result<Sources, EngineError> {
     let folders = Folders::new(|name| std::env::var_os(name));
     let file = match folders.user_file() {
@@ -32,11 +47,8 @@ fn sources(args: &SourceArgs) -> Result<Sources, EngineError> {
         None => UserFile::default(),
     };
     let here = args.project.clone().map_or_else(std::env::current_dir, Ok);
-    let absolute = here.and_then(std::path::absolute);
-    let here = absolute.map_err(|source| EngineError::Read {
-        path: ".".to_owned(),
-        source,
-    })?;
+    let here = here.map_err(|source| unreadable(Path::new("."), source))?;
+    let here = absolute(&here)?;
     let project = if args.project.is_some() {
         folders.is_project(&here).then_some(here)
     } else {
@@ -77,8 +89,7 @@ pub fn show(
     } else {
         View::InForce
     };
-    let today = TimeZone::UTC.to_datetime(Timestamp::now()).date();
-    let set = Engine::new()?.assemble(&sources(args)?, view, today)?;
+    let set = Engine::new()?.assemble(&sources(args)?, view, today())?;
     let text = set.part(part)?;
     let text = match format {
         Some(Format::Json) => {
@@ -90,6 +101,18 @@ pub fn show(
         text,
         has_findings: false,
     })
+}
+
+/// Adds the trailer to the message of the commit that Git is making.
+pub fn record(args: &SourceArgs, message: PathBuf) -> Result<(), EngineError> {
+    let sources = sources(args)?;
+    let commit = NewCommit {
+        message,
+        // Git makes a commit of some files from an index of its own.
+        index: std::env::var_os("GIT_INDEX_FILE").map(PathBuf::from),
+        folder: absolute(Path::new("."))?,
+    };
+    Engine::new()?.record(&sources, &commit, today())
 }
 
 /// Prints the pointer to the rules.

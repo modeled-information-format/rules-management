@@ -380,7 +380,7 @@ mod commands {
         let place = Place::with_trunk("new-project");
         place.git(&place.project, &["rm", "-qr", ".config"]);
         place.git(&place.project, &["commit", "-qm", "remove"]);
-        place.git(&place.project, &["push", "-qf", "origin", "lower:main"]);
+        place.git(&place.project, &["push", "-q", "origin", "lower:main"]);
         place.write(FILE, LOW);
         let text = shown(&place.run(&["show", "--git-trunk"]));
         assert!(
@@ -658,5 +658,247 @@ mod commands {
         let mut command = place.command(&place.project);
         let output = command.arg("hook").stdout(full).output().unwrap();
         assert_eq!(problem(&output)["exit_code"], 5);
+    }
+
+    /// A repository whose hook runs `record`, with the rules in its first commit.
+    fn with_hook(name: &str) -> Place {
+        let place = Place::with_trunk(name);
+        place.write(FILE, LOW);
+        place.commit();
+        place.write(
+            ".git/hooks/commit-msg",
+            &format!(
+                "#!/bin/sh\n'{}' record \"$1\"\n",
+                env!("CARGO_BIN_EXE_rules-management")
+            ),
+        );
+        let hook = place.project.join(".git/hooks/commit-msg");
+        #[cfg(unix)]
+        fs::set_permissions(hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        #[cfg(not(unix))]
+        drop(hook);
+        place.user_file("[git]\ntrailer = true\n");
+        place
+    }
+
+    /// Commits, and gives each value of the trailer as Git reads it.
+    fn trailer(place: &Place, arguments: &[&str]) -> String {
+        let commit = [&["commit", "-q", "--allow-empty"], arguments].concat();
+        place.git(&place.project, &commit);
+        let format = "--format=%(trailers:key=AI-Rules,valueonly)";
+        place.git(&place.project, &["log", "-1", format])
+    }
+
+    #[test]
+    fn the_trailer_points_to_the_project_rules_of_the_commit() {
+        let place = with_hook("record");
+        let changed = LOW.replace("Rust", "Python");
+        assert_eq!(trailer(&place, &["-m", "same"]), "project@this");
+        place.write(FILE, &changed);
+        assert_eq!(trailer(&place, &["-m", "not staged"]), "project@modified");
+        // Git makes these two from an index of their own.
+        place.write("a", "a");
+        place.git(&place.project, &["add", "a"]);
+        place.git(&place.project, &["add", FILE]);
+        assert_eq!(
+            trailer(&place, &["-m", "a only", "--", "a"]),
+            "project@modified"
+        );
+        assert_eq!(trailer(&place, &["-am", "all"]), "project@this");
+        // Another line end is no other rule.
+        place.write(FILE, &changed.replace('\n', "\r\n"));
+        assert_eq!(trailer(&place, &["-m", "line ends"]), "project@this");
+
+        fs::remove_dir_all(place.project.join(".config")).unwrap();
+        assert_eq!(trailer(&place, &["-am", "none"]), "project@none");
+        place.write(&format!("{RULES}/a.md"), RULE);
+        place.git(&place.project, &["add", "-A"]);
+        assert_eq!(trailer(&place, &["-m", "no project file"]), "project@this");
+    }
+
+    #[test]
+    fn the_rules_of_an_old_commit_can_be_read_again_from_its_trailer() {
+        let place = with_hook("again");
+        place.user_file("[git]\ntrailer = true\ntrunk = true\n");
+        let value = trailer(&place, &["-m", "one"]);
+        let old = value.strip_prefix("project@").unwrap().to_owned();
+        assert_eq!(
+            old,
+            place.git(&place.project, &["rev-parse", "origin/main"])
+        );
+
+        // The trunk moves on, and the old rule is gone from it.
+        place.git(&place.project, &["rm", "-qr", RULES]);
+        place.git(&place.project, &["commit", "-qm", "remove"]);
+        place.git(&place.project, &["push", "-q", "origin", "lower:main"]);
+        let new = trailer(&place, &["-m", "two"]);
+        assert_ne!(new, value);
+        let rule = place.git(&place.project, &["show", &format!("{old}:{RULES}/a.md")]);
+        assert_eq!(rule, RULE.trim());
+    }
+
+    #[test]
+    fn a_message_gets_one_trailer_and_keeps_the_rest() {
+        let place = with_hook("one-trailer");
+        let message = "fix: x\n\nA list:\n---\nmore\n\nAI-Rules: project@old\n\nfix: y\n\n\
+                       Signed-off-by: Ana <ana@example.com>\nAI-Rules: project@older far@sha256:1\n";
+        assert_eq!(trailer(&place, &["-m", message]), "project@this");
+        let text = place.git(&place.project, &["log", "-1", "--format=%B"]);
+        let expected = "fix: x\n\nA list:\n---\nmore\n\nfix: y\n\n\
+                        Signed-off-by: Ana <ana@example.com>\nAI-Rules: project@this";
+        assert_eq!(text, expected);
+        assert_eq!(trailer(&place, &["--amend", "--no-edit"]), "project@this");
+        assert_eq!(
+            place.git(&place.project, &["log", "-1", "--format=%B"]),
+            expected
+        );
+    }
+
+    #[test]
+    fn a_personal_rule_leaves_only_a_mark() {
+        let place = with_hook("personal");
+        let text = include_str!("../../../examples/rules/writing.short-sentences.md");
+        write(&place.home.join(USER_RULES).join("mine.md"), text);
+        assert_eq!(trailer(&place, &["-m", "one"]), "project@this +personal");
+    }
+
+    #[test]
+    fn without_the_switch_no_message_changes() {
+        let place = with_hook("record-off");
+        place.user_file("");
+        assert_eq!(trailer(&place, &["-m", "one"]), "");
+        let output = place.run(&["record", "no-such-file"]);
+        assert_eq!(shown(&output), "");
+        place.user_file("[git]\ntrailer = true\n");
+        place.write("message", "one\n");
+        assert_eq!(
+            shown(&place.run(&["record", "--no-git-trailer", "message"])),
+            ""
+        );
+        assert_eq!(
+            fs::read_to_string(place.project.join("message")).unwrap(),
+            "one\n"
+        );
+    }
+
+    #[test]
+    fn a_trailer_that_cannot_be_made_does_not_stop_the_commit() {
+        let place = with_hook("cannot");
+        place.write(&format!("{RULES}/a.md"), "no rule");
+        assert_eq!(trailer(&place, &["-m", "refused rules"]), "");
+        place.user_file("[git\n");
+        assert_eq!(trailer(&place, &["-m", "broken settings"]), "");
+
+        place.write("message", "one\n");
+        for arguments in [&["record", "message"][..], &["record", "no-such-file"]] {
+            let output = place.run(arguments);
+            assert_eq!(output.status.code(), Some(0));
+            assert_eq!(problem(&output)["exit_code"], 0);
+        }
+        let message = fs::read_to_string(place.project.join("message")).unwrap();
+        assert_eq!(message, "one\n");
+    }
+
+    #[test]
+    fn a_project_of_another_repository_is_not_named() {
+        let place = with_hook("elsewhere");
+        let other = place.home.join("work/other");
+        fs::create_dir_all(&other).unwrap();
+        place.git(&other, &["init", "-q"]);
+        write(&other.join("message"), "one\n");
+        let project = place.project.to_str().unwrap();
+        let output = place.run_in(&other, &["record", "--project", project, "message"]);
+        let found = problem(&output);
+        let detail = found["detail"].as_str().unwrap();
+        assert!(
+            detail.ends_with("not in the repository of the commit"),
+            "{detail}"
+        );
+    }
+
+    #[test]
+    fn a_commit_that_was_given_up_stays_given_up() {
+        let place = with_hook("given-up");
+        let project = &place.project;
+        place.write("template", "Subject:\n\n# Say why.\n");
+        for (setting, value) in [("core.commentChar", ";"), ("commit.template", "template")] {
+            place.git(project, &["config", setting, value]);
+        }
+        let changes =
+            "; ------------------------ >8 ------------------------\ndiff --git a/a b/a\n";
+        for message in [
+            "\n; On branch lower\n",
+            changes,
+            "Subject:\n\n# Say why.\n; On\n",
+        ] {
+            place.write("message", message);
+            let output = place.run(&["record", "message"]);
+            assert_eq!(
+                problem(&output)["title"],
+                "No trailer was added",
+                "{message}"
+            );
+            assert_eq!(
+                fs::read_to_string(project.join("message")).unwrap(),
+                message
+            );
+        }
+        place.write("message", &format!("One\n{changes}"));
+        assert_eq!(shown(&place.run(&["record", "message"])), "");
+        let found = fs::read_to_string(project.join("message")).unwrap();
+        assert_eq!(found, format!("One\n\nAI-Rules: project@this\n{changes}"));
+    }
+
+    #[test]
+    fn no_program_in_the_trailer_settings_is_run() {
+        let place = with_hook("trailer-settings");
+        for key in ["trailer.ai-rules.command", "trailer.other.command"] {
+            place.git(&place.project, &["config", key, "touch ran; echo x"]);
+        }
+        assert_eq!(trailer(&place, &["-m", "one"]), "project@this");
+        assert!(!place.project.join("ran").exists());
+
+        // The same in the settings of the user.
+        let settings = place.home.join("gitconfig");
+        write(
+            &settings,
+            "[trailer \"mine\"]\n\tcommand = touch ran; echo x\n",
+        );
+        place.write("message", "one\n");
+        let mut command = place.command(&place.project);
+        command.env("GIT_CONFIG_GLOBAL", settings);
+        let output = command.args(["record", "message"]).output().unwrap();
+        assert_eq!(shown(&output), "");
+        assert!(!place.project.join("ran").exists());
+    }
+
+    #[test]
+    fn a_linked_worktree_and_a_project_in_a_folder_get_the_trailer() {
+        let place = with_hook("places");
+        let tree = place.home.join("work/tree");
+        let path = tree.to_str().unwrap();
+        place.git(
+            &place.project,
+            &["worktree", "add", "-q", "-b", "old", path],
+        );
+        let format = "--format=%(trailers:key=AI-Rules,valueonly)";
+        place.git(&tree, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        assert_eq!(place.git(&tree, &["log", "-1", format]), "project@this");
+
+        // The project is one folder of the repository.
+        place.git(&place.project, &["mv", ".config", "inner"]);
+        place.write("part/keep", "");
+        let part = place.project.join("part");
+        fs::rename(place.project.join("inner"), part.join(".config")).unwrap();
+        place.git(&place.project, &["add", "-A"]);
+        place.write("message", "one\n");
+        let mut command = place.command(&place.project);
+        // Git names the index from the root of the repository.
+        command.env("GIT_INDEX_FILE", ".git/index");
+        let arguments = ["record", "--project", "part", "message"];
+        let output = command.args(arguments).output().unwrap();
+        assert_eq!(shown(&output), "");
+        let text = fs::read_to_string(place.project.join("message")).unwrap();
+        assert_eq!(text, "one\n\nAI-Rules: project@this\n");
     }
 }

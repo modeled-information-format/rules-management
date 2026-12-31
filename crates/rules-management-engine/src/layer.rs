@@ -33,6 +33,8 @@ impl fmt::Display for Fault {
 pub struct Layer {
     /// Its name.
     pub name: String,
+    /// The digest of the artifact it comes from, if it comes from one.
+    pub digest: Option<String>,
     /// The active entries, one for each ID.
     pub entries: BTreeMap<RuleId, Entry>,
     /// The waivers.

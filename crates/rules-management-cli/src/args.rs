@@ -46,6 +46,15 @@ pub enum Command {
         #[arg(long)]
         format: Option<Format>,
     },
+    /// Add a trailer to a commit message that points to the rules in force. For a Git hook.
+    /// Does nothing unless the trailer is switched on. Never stops a commit.
+    Record {
+        #[command(flatten)]
+        sources: SourceArgs,
+        /// The file with the message, which Git names to the hook.
+        #[arg(value_name = "FILE")]
+        message: PathBuf,
+    },
     /// Print the text for a session start. Reads no file.
     Hook {
         /// Default: pretty on a terminal, else json, which Claude Code reads.
@@ -81,7 +90,7 @@ struct TrunkArgs {
 
 #[derive(Debug, Group)]
 struct TrailerArgs {
-    /// Let `record` add a trailer to a commit. Off by default. No command uses it yet.
+    /// Let `record` add a trailer to a commit. Off by default. Runs `git`.
     #[arg(long, overrides_with = "no_git_trailer")]
     git_trailer: bool,
     /// Add no trailer, whatever the user's file says.

@@ -16,7 +16,7 @@ relationships:
 
 # Errors
 
-The problems that `rules-management` prints to standard error when a command cannot run. The form is RFC 9457: text on a terminal, else JSON. The field `type`
+The problems that `rules-management` prints to standard error when a command cannot run. For `record`, the field `exit_code` is always 0, because the commit goes on. The form is RFC 9457: text on a terminal, else JSON. The field `type`
 is the address of a section on this page.
 
 ## no-home-folder
@@ -79,11 +79,17 @@ is the address of a section on this page.
 - **Cause:** The result could not be written, for example because the disk is full.
 - **Fix:** Check that the disk has room and that the target can be written.
 
+## trailer-not-added
+
+- **Status:** 422. **Exit code:** 0, because the commit goes on.
+- **Cause:** `record` could not make the trailer: the message is empty or an unchanged template, the project is not in the repository of the commit, or an organization layer has no digest.
+- **Fix:** Correct what the message names, then amend the commit.
+
 ## git-failed
 
 - **Status:** 500. **Exit code:** 5.
-- **Cause:** Trunk reading is on, and `git` is not installed or reports an error. A file that a partial clone has not fetched is one, because the program does not fetch.
-- **Fix:** Correct what Git reports, or use `--no-git-trunk`.
+- **Cause:** Trunk reading or the trailer is on, and `git` is not installed or reports an error. A file that a partial clone has not fetched is one, because the program does not fetch.
+- **Fix:** Correct what Git reports, or use `--no-git-trunk` and `--no-git-trailer`.
 
 ## ontology-unusable
 

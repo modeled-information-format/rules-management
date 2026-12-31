@@ -1,10 +1,11 @@
-//! The project's files on the trunk, read with the installed `git`.
+//! The project's files on the trunk and in a new commit, read with the installed
+//! `git`, and the trailer in a message.
 //!
-//! Only commands that read objects are used. They run no hook, no filter and no
+//! Only commands that read are used. They run no hook, no filter and no
 //! program that the configuration of a repository names, and they do not fetch.
 
 use std::io::{ErrorKind, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use crate::error::EngineError;
@@ -47,7 +48,8 @@ fn failed(message: impl Into<String>) -> EngineError {
 impl Git<'_> {
     fn command(&self, arguments: &[&str]) -> Command {
         let mut command = Command::new("git");
-        command.arg("-C").arg(self.folder).args(arguments);
+        command.args(["-c", "core.fsmonitor=false", "-C"]);
+        command.arg(self.folder).args(arguments);
         // A Git hook sets these for its own repository.
         for name in [
             "GIT_DIR",
@@ -109,28 +111,33 @@ impl Git<'_> {
 
     /// The content of each object, in the order of `ids`.
     fn objects(&self, ids: &[String]) -> Result<Vec<Vec<u8>>, EngineError> {
-        let mut command = self.command(&["cat-file", "--batch"]);
-        command.stdin(Stdio::piped()).stdout(Stdio::piped());
-        let mut child = command
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|source| not_started(&source))?;
-        let input = child.stdin.take();
         let asked = ids.join("\n") + "\n";
-        // Written beside the reading, because either pipe can fill up.
-        let output = std::thread::scope(|scope| {
-            scope.spawn(move || input.map(|mut input| input.write_all(asked.as_bytes())));
-            child.wait_with_output()
-        });
-        let output = output.map_err(|source| failed(source.to_string()))?;
-        if !output.status.success() {
-            return Err(failed(said(&output)));
-        }
-        let mut rest = output.stdout.as_slice();
+        let found = answer(self.command(&["cat-file", "--batch"]), asked.as_bytes())?;
+        let mut rest = found.as_slice();
         ids.iter()
             .map(|id| next_object(&mut rest).ok_or_else(|| failed(format!("no object '{id}'"))))
             .collect()
     }
+}
+
+/// What the command prints when it gets `input`. It has to succeed.
+fn answer(mut command: Command, input: &[u8]) -> Result<Vec<u8>, EngineError> {
+    command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut child = command
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|source| not_started(&source))?;
+    let pipe = child.stdin.take();
+    // Written beside the reading, because either pipe can fill up.
+    let output = std::thread::scope(|scope| {
+        scope.spawn(move || pipe.map(|mut pipe| pipe.write_all(input)));
+        child.wait_with_output()
+    });
+    let output = output.map_err(|source| failed(source.to_string()))?;
+    if output.status.success() {
+        return Ok(output.stdout);
+    }
+    Err(failed(said(&output)))
 }
 
 fn not_started(source: &std::io::Error) -> EngineError {
@@ -185,19 +192,22 @@ pub fn read_trunk(root: &Path, named: Option<&str>) -> Result<Trunk, EngineError
         Ok(files) => files,
         Err(why) => return Ok(Trunk::Absent(format!("`{branch}` {why}"))),
     };
+    let is_refused = files.rules.refused.iter().any(|(path, _)| path == FILE);
+    if files.config.is_none() && !is_refused {
+        return Ok(Trunk::Absent(format!("`{branch}` has no project file")));
+    }
     let date = git.text(&["rev-list", "-1", "--no-commit-header", "--format=%cs", &id])?;
     Ok(Trunk::Found(Commit { branch, id, date }, files))
 }
 
 /// Reads what `ls-tree -z` listed: `<mode> <type> <id>`, a tab, and the path.
-/// Else, why there is no project file.
+/// Else, why they cannot be read.
 fn read_files(
     git: &Git<'_>,
     listed: &str,
 ) -> Result<Result<ProjectFiles, &'static str>, EngineError> {
     let mut files = ProjectFiles::default();
     let mut wanted = Vec::new();
-    let mut has_file = false;
     for line in listed.split('\0') {
         let Some((about, path)) = line.split_once('\t') else {
             continue;
@@ -211,7 +221,6 @@ fn read_files(
         }
         let in_rules = Path::new(path).strip_prefix(RULES).ok();
         let is_rule = in_rules.is_some_and(|one| !is_hidden(one) && (is_document(one) || !is_file));
-        has_file |= path == FILE;
         if path != FILE && !is_rule {
             continue;
         }
@@ -223,9 +232,6 @@ fn read_files(
             },
         }
     }
-    if !has_file {
-        return Ok(Err("has no project file"));
-    }
     let (paths, ids): (Vec<String>, Vec<String>) = wanted.into_iter().unzip();
     for (path, content) in paths.into_iter().zip(git.objects(&ids)?) {
         if path == FILE {
@@ -235,6 +241,68 @@ fn read_files(
         }
     }
     Ok(Ok(files))
+}
+
+/// The root of the repository that `folder` is in.
+pub fn top_level(folder: &Path) -> Result<PathBuf, EngineError> {
+    let top = Git { folder }.text(&["rev-parse", "--show-toplevel"])?;
+    Ok(PathBuf::from(top))
+}
+
+/// The project's files in the index, which is what the next commit will have.
+/// Nothing if there is a link in place of their folder.
+pub fn read_index(root: &Path, index: Option<&Path>) -> Result<Option<ProjectFiles>, EngineError> {
+    let git = Git { folder: root };
+    let mut command = git.command(&["ls-files", "-s", "-z", "--", CONFIG]);
+    if let Some(index) = index {
+        command.env("GIT_INDEX_FILE", index);
+    }
+    let listed = answer(command, b"")?;
+    // `<mode> <id> <stage>`, where a tree has `<mode> <type> <id>`.
+    let as_tree = |line: &str| {
+        let (about, path) = line.split_once('\t')?;
+        let mut about = about.split(' ');
+        Some(format!("{} blob {}\t{path}", about.next()?, about.next()?))
+    };
+    let listed = String::from_utf8_lossy(&listed);
+    let lines: Vec<String> = listed.split('\0').filter_map(as_tree).collect();
+    Ok(read_files(&git, &lines.join("\0"))?.ok())
+}
+
+/// What starts a comment in a message.
+pub fn comment(folder: &Path) -> Result<String, EngineError> {
+    let names = ["config", "--get-regexp", r"^core\.comment(char|string)$"];
+    let found = Git { folder }.output(&names)?;
+    let found = String::from_utf8_lossy(&found.stdout);
+    let last = found.lines().last().and_then(|line| line.split_once(' '));
+    // With `auto`, Git takes this one unless the message has it.
+    let set = last.map(|(_, value)| value).filter(|one| *one != "auto");
+    Ok(set.unwrap_or("#").to_owned())
+}
+
+/// The file that the settings name as the start of each message.
+pub fn template(folder: &Path) -> Result<Option<PathBuf>, EngineError> {
+    let found = Git { folder }.output(&["config", "--type=path", "--get", "commit.template"])?;
+    let path = String::from_utf8_lossy(&found.stdout).trim().to_owned();
+    Ok((!path.is_empty()).then(|| folder.join(path)))
+}
+
+/// `message` with the trailer where Git expects it.
+pub fn with_trailer(message: &[u8], comment: &str, trailer: &str) -> Result<Vec<u8>, EngineError> {
+    let mut command = Command::new("git");
+    command.args(["-c", &format!("core.commentChar={comment}")]);
+    command.args(["interpret-trailers", "--no-divider", "--where", "end"]);
+    command.args(["--if-exists", "replace", "--if-missing", "add"]);
+    command.args(["--trailer", trailer]);
+    // The settings of a user can name a program for a trailer. None is read.
+    command
+        .env("LC_ALL", "C")
+        .env("GIT_DIR", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env_remove("GIT_CONFIG_PARAMETERS")
+        .env_remove("GIT_CONFIG_COUNT");
+    answer(command, message)
 }
 
 #[cfg(test)]
