@@ -141,7 +141,7 @@ Project rules: origin/main at 1a2b3c4, 2026-12-31.
 
 ## Undecided
 
-- `rust.no-unwrap` is left out: the project has no risk tier. `rules_configure_project` can ask for it.
+- `rust.no-unwrap` is left out: the project has no risk tier. `.config/rules-management/config.toml` can set it.
 
 ## Pending on this branch
 
@@ -149,7 +149,7 @@ Project rules: origin/main at 1a2b3c4, 2026-12-31.
 
 ## Notes
 
-- The project excludes `git.no-force-push`. example-org locked it, so it stays.
+- The project excludes `git.no-force-push`. example-org locked it, so the exclusion has no effect.
 ```
 
 ## The project file
@@ -172,7 +172,8 @@ audience = ["internal"]
 exclude = ["writing.short-sentences"]
 ```
 
-An unknown key or a wrong type is an error that names the file and the key.
+An unknown key or a wrong type is an error that names the file and the key. So is a value that could never match, such as a technology in
+capitals. A link in the project that leads out of it is refused, and so is every link on the trunk.
 
 ## What clients see
 
@@ -206,11 +207,14 @@ Everything that uses Git has a switch, and each one is off by default. (2.11 to 
 | Trunk reading | `--git-trunk`, `--no-git-trunk` | `trunk = true` | The files in the working folder decide |
 | Trailer | `--git-trailer`, `--no-git-trailer` | `trailer = true` | `record` changes nothing |
 
+`--git-trunk-ref REF`, or `trunk_ref` under `[git]`, names another trunk than `origin/HEAD`. (2.7)
+
 With both off, the program never runs `git`. A project file cannot set them, or a branch could turn trunk reading off for itself. The
 server, `show` and `record` read the same user's file, so a switch set there holds for all three.
 
 With trunk reading on, the project file and the project layer are read from the trunk and not from the working folder:
-`git show origin/HEAD:.config/rules-management/config.toml`. (2.6 to 2.10) The server runs the installed `git`, so this needs no package.
+the same files that `git show origin/HEAD:.config/rules-management/config.toml` gives. (2.6 to 2.10) The program runs the installed `git`, so
+this needs no package. It uses only commands that read objects, and tells Git not to fetch a missing one.
 
 Tested on 2026-12-31 with Git 2.56.1, in throwaway repositories:
 
@@ -277,8 +281,8 @@ The owner approved these packages on 2026-12-31. Each one passes `cargo deny` be
 
 ## Testing
 
-Fixtures are invented. Each rule of layers, locks, waivers and matching has a test that fails without it, and random sets of layers
-test that a held lock always wins. A real Claude Code session tests the hook and the resource.
+Fixtures are invented. Each rule of layers, locks, waivers and matching has a test that fails without it. Every combination of four layers
+tests that a held lock always wins. A real Claude Code session tests the hook and the resource.
 
 ## Decision log
 
@@ -315,3 +319,8 @@ test that a held lock always wins. A real Claude Code session tests the hook and
 | D29 | Two switches, both off by default, set by the user or the command line and never by a project file | Derived from D28 and D18 |
 | D30 | The trailer points to the rules: the commit of the project's rules, the digest of each organization layer, and a mark for personal rules. There is no digest of the set | Owner, 2026-12-31 |
 | D31 | Build the engine first, apart from the template. Generate the server when the template can update it | Owner, 2026-12-31 |
+| D32 | `trunk_ref` and `--git-trunk-ref` name another trunk | Derived from 2.7 and D26 |
+| D33 | `show` prints the text also when its output is not a terminal. `hook` prints there the JSON that Claude Code reads | Derived from 8.2, and from the form that phase 1 tested |
+| D34 | The project is the nearest folder upward with a project file or a `.git`. The home folder is no project | Derived: its `.config` holds the user's own file |
+| D35 | A user's file with `layers` is refused until a version can read them | Derived from D17: nothing is left out in silence |
+| D36 | If Git is missing or refuses the repository, the program stops. It uses the working folder only if there is no repository, no trunk or no project file on it | Derived from 2.8 |

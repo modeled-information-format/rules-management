@@ -1,0 +1,432 @@
+//! The program as a user runs it.
+
+#[cfg(test)]
+mod commands {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Output};
+
+    use rules_management_engine::PROBLEM_BASE;
+
+    const RULE: &str = include_str!("../../../examples/rules/rust.no-unwrap.md");
+    const LOW: &str = "[project]\nlanguages = [\"Rust\"]\nforms = [\"standalone/backend\"]\n\
+                       risk_tier = \"contained\"\n";
+    const FILE: &str = ".config/rules-management/config.toml";
+    const RULES: &str = ".config/rules-management/rules";
+
+    /// A home folder and a project, apart from those of whoever runs the test.
+    struct Place {
+        home: PathBuf,
+        project: PathBuf,
+    }
+
+    impl Place {
+        fn new(name: &str) -> Self {
+            let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+            let _ = fs::remove_dir_all(&root);
+            let (home, project) = (root.join("home"), root.join("home/work/project"));
+            fs::create_dir_all(&project).unwrap();
+            Self { home, project }
+        }
+
+        fn write(&self, path: &str, text: &str) {
+            write(&self.project.join(path), text);
+        }
+
+        fn user_file(&self, text: &str) {
+            write(&self.home.join(FILE), text);
+        }
+
+        fn run_in(&self, folder: &Path, arguments: &[&str]) -> Output {
+            self.command(folder).args(arguments).output().unwrap()
+        }
+
+        fn run(&self, arguments: &[&str]) -> Output {
+            self.run_in(&self.project, arguments)
+        }
+
+        fn command(&self, folder: &Path) -> Command {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_rules-management"));
+            command.current_dir(folder).env("HOME", &self.home);
+            command
+                .env_remove("XDG_CONFIG_HOME")
+                .env_remove("XDG_DATA_HOME");
+            isolate(&mut command);
+            command
+        }
+
+        fn git(&self, folder: &Path, arguments: &[&str]) -> String {
+            let mut command = Command::new("git");
+            command.current_dir(folder).env("HOME", &self.home);
+            isolate(&mut command);
+            for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"] {
+                command.env_remove(name);
+            }
+            let identity = ["-c", "user.name=Ana", "-c", "user.email=ana@example.com"];
+            let output = command.args(identity).args(arguments).output().unwrap();
+            assert!(output.status.success(), "{arguments:?}: {}", err(&output));
+            out(&output).trim().to_owned()
+        }
+
+        /// Commits everything in the project.
+        fn commit(&self) {
+            self.git(&self.project, &["add", "-A"]);
+            self.git(&self.project, &["commit", "-qm", "a change"]);
+        }
+
+        /// A project whose trunk, `origin/main`, asks for the rule of tier
+        /// `elevated`. The working folder is on another branch.
+        fn with_trunk(name: &str) -> Self {
+            let place = Self::new(name);
+            place.git(&place.project, &["init", "-q", "-b", "main"]);
+            place.write(FILE, &LOW.replace("contained", "elevated"));
+            place.write(&format!("{RULES}/a.md"), RULE);
+            place.commit();
+            let upstream = place.home.join("upstream.git");
+            let upstream = upstream.to_str().unwrap();
+            place.git(
+                &place.home,
+                &["clone", "-q", "--bare", "work/project", upstream],
+            );
+            let project = &place.project;
+            place.git(project, &["remote", "add", "origin", upstream]);
+            place.git(project, &["fetch", "-q"]);
+            place.git(project, &["remote", "set-head", "origin", "main"]);
+            place.git(project, &["switch", "-qc", "lower"]);
+            place
+        }
+    }
+
+    fn isolate(command: &mut Command) {
+        command.env("GIT_CONFIG_NOSYSTEM", "1");
+        command.env("GIT_CONFIG_GLOBAL", "/dev/null");
+    }
+
+    fn write(path: &Path, text: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn out(output: &Output) -> String {
+        String::from_utf8(output.stdout.clone()).unwrap()
+    }
+
+    fn err(output: &Output) -> String {
+        String::from_utf8(output.stderr.clone()).unwrap()
+    }
+
+    /// The text of `show`, which has to succeed.
+    fn shown(output: &Output) -> String {
+        assert_eq!(output.status.code(), Some(0), "{}", err(output));
+        assert_eq!(err(output), "");
+        out(output)
+    }
+
+    /// The problem on standard error, with nothing on standard output.
+    fn problem(output: &Output) -> serde_json::Value {
+        assert_eq!(out(output), "");
+        let problem: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        let code = problem["exit_code"].as_i64();
+        assert_eq!(code, output.status.code().map(i64::from));
+        assert!(problem["type"].as_str().unwrap().starts_with(PROBLEM_BASE));
+        problem
+    }
+
+    #[test]
+    fn show_prints_the_users_and_the_projects_rules() {
+        let place = Place::new("show");
+        let user = ".local/share/rules-management/rules/p.md";
+        let preference = include_str!("../../../examples/rules/writing.short-sentences.md");
+        write(&place.home.join(user), preference);
+        place.write(&format!("{RULES}/a.md"), RULE);
+        place.write(FILE, &LOW.replace("contained", "severe"));
+        let below = place.project.join("src/deep");
+        fs::create_dir_all(&below).unwrap();
+        let text = shown(&place.run_in(&below, &["show"]));
+        assert_eq!(
+            text,
+            "# Rules for this project\n\nSet: 1 rule, 1 preference, 0 undecided. Part 1 of 1.\n\n\
+             ## Rules (binding)\n\n- When writing Rust code outside tests, the assistant shall \
+             handle each error without unwrap. `rust.no-unwrap`, project\n\n\
+             ## Preferences (not binding)\n\n- When writing prose, the assistant shall keep each \
+             sentence under 25 words. `writing.short-sentences`, user\n"
+        );
+        let json = shown(&place.run(&["show", "--format", "json"]));
+        let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(json["text"], text);
+    }
+
+    #[test]
+    fn check_prints_every_fault_and_ends_with_1() {
+        let place = Place::new("check");
+        let good = place.run(&["check", "--format", "pretty"]);
+        assert_eq!(
+            (good.status.code(), out(&good).as_str()),
+            (Some(0), "No faults.\n")
+        );
+        place.write(FILE, "[project]\nlanguage = [\"Rust\"]\n");
+        place.write(&format!("{RULES}/a.md"), "# No frontmatter\n");
+        place.write(&format!("{RULES}/deep/b.md"), "# No frontmatter\n");
+        place.write(&format!("{RULES}/notes.txt"), "not a document");
+        let pretty = place.run(&["check", "--format", "pretty"]);
+        assert_eq!(pretty.status.code(), Some(1));
+        assert_eq!(out(&pretty).lines().count(), 3, "{}", out(&pretty));
+        assert!(out(&pretty).contains("project, '.config/rules-management/config.toml': line 2"));
+        let json: serde_json::Value =
+            serde_json::from_slice(&place.run(&["check"]).stdout).unwrap();
+        assert_eq!(json["faults"].as_array().unwrap().len(), 3);
+        let refused = problem(&place.run(&["show"]));
+        assert_eq!(refused["exit_code"], 4);
+        assert_eq!(refused["faults"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn hook_states_a_fact_and_reads_no_file() {
+        let place = Place::new("hook");
+        place.user_file("this is not TOML");
+        let text = shown(&place.run(&["hook", "--format", "pretty"]));
+        assert!(text.contains("rules:///assembled") && text.contains("rules-management"));
+        assert!(text.len() < 1000);
+        let json: serde_json::Value = serde_json::from_slice(&place.run(&["hook"]).stdout).unwrap();
+        let found = &json["hookSpecificOutput"];
+        assert_eq!(found["hookEventName"], "SessionStart");
+        assert_eq!(found["additionalContext"], text.trim());
+    }
+
+    #[test]
+    fn a_users_file_that_is_wrong_stops_the_program() {
+        let place = Place::new("user-file");
+        place.user_file("[git]\ntrunks = true\n");
+        let found = problem(&place.run(&["show"]));
+        assert!(found["detail"].as_str().unwrap().contains("trunks"));
+        place.user_file("layers = [\"example-org\"]\n");
+        let found = problem(&place.run(&["show"]));
+        assert!(found["detail"].as_str().unwrap().contains("example-org"));
+    }
+
+    #[test]
+    fn a_project_folder_that_is_missing_is_named() {
+        let place = Place::new("missing");
+        let found = problem(&place.run(&["show", "--project", "nowhere"]));
+        assert!(found["detail"].as_str().unwrap().contains("nowhere"));
+    }
+
+    #[test]
+    fn the_home_folder_is_not_read_as_a_project() {
+        let place = Place::new("home");
+        place.user_file("[git]\ntrunk = false\n");
+        for arguments in [&["show"][..], &["show", "--project", "."]] {
+            let text = shown(&place.run_in(&place.home, arguments));
+            assert!(text.contains("Set: 0 rules, 0 preferences, 0 undecided."));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_leads_out_of_the_project_is_refused() {
+        let place = Place::new("link");
+        let secret = place.home.join("secret.md");
+        write(&secret, "a private text");
+        place.write(&format!("{RULES}/keep.txt"), "");
+        std::os::unix::fs::symlink(&secret, place.project.join(RULES).join("a.md")).unwrap();
+        std::os::unix::fs::symlink(&secret, place.project.join(FILE)).unwrap();
+        let output = place.run(&["check", "--format", "pretty"]);
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(out(&output).matches("leads out of the project").count(), 2);
+        assert!(!out(&output).contains("private"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn with_the_switches_off_git_never_runs() {
+        use std::os::unix::fs::PermissionsExt;
+        let place = Place::with_trunk("no-git");
+        let tools = place.home.join("tools");
+        let marker = place.home.join("git-ran");
+        let script = format!("#!/bin/sh\n: > '{}'\nexit 1\n", marker.display());
+        write(&tools.join("git"), &script);
+        let mode = fs::Permissions::from_mode(0o755);
+        fs::set_permissions(tools.join("git"), mode).unwrap();
+        for arguments in [&["show"][..], &["check"], &["hook"], &["show", "--working"]] {
+            let mut command = place.command(&place.project);
+            let output = command
+                .args(arguments)
+                .env("PATH", &tools)
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(0), "{}", err(&output));
+            assert!(!marker.exists(), "{arguments:?}");
+        }
+        let mut command = place.command(&place.project);
+        let on = command.args(["show", "--git-trunk"]).env("PATH", &tools);
+        assert_eq!(problem(&on.output().unwrap())["exit_code"], 5);
+        assert!(marker.exists(), "the stand-in for git works");
+    }
+
+    #[test]
+    fn a_branch_that_lowers_its_tier_keeps_the_rules_of_the_trunk() {
+        let place = Place::with_trunk("lower");
+        place.write(FILE, LOW);
+        place.commit();
+        let trunk = shown(&place.run(&["show", "--git-trunk"]));
+        let id = place.git(&place.project, &["rev-parse", "origin/main"]);
+        let line = format!("Project rules: origin/main at {}, 20", &id[..7]);
+        assert!(trunk.contains(&line), "{trunk}");
+        assert!(trunk.contains("`rust.no-unwrap`, project"), "{trunk}");
+        let pending = "- The risk tier would change from elevated to contained. It takes effect \
+                       after a merge and a fetch.\n";
+        assert!(trunk.contains(pending), "{trunk}");
+        let off = shown(&place.run(&["show"]));
+        assert!(off.contains("Set: 0 rules"), "{off}");
+        assert!(!off.contains("Project rules:"), "{off}");
+        let working = shown(&place.run(&["show", "--git-trunk", "--working"]));
+        assert!(working.contains("Set: 0 rules"), "{working}");
+        place.user_file("[git]\ntrunk = true\n");
+        assert_eq!(shown(&place.run(&["show"])), trunk);
+        assert_eq!(shown(&place.run(&["show", "--no-git-trunk"])), off);
+    }
+
+    #[test]
+    fn every_change_of_a_branch_is_pending() {
+        let place = Place::with_trunk("pending");
+        let other = include_str!("../../../examples/rules/git.no-force-push.md");
+        let waiver = include_str!("../../../examples/rules/waiver.git.no-force-push.md");
+        place.write(&format!("{RULES}/b.md"), other);
+        place.write(&format!("{RULES}/w.md"), waiver);
+        fs::remove_file(place.project.join(RULES).join("a.md")).unwrap();
+        let file = format!("{LOW}id = \"new-name\"\ndomains = []\n[rules]\nexclude = [\"a.b\"]\n");
+        place.write(FILE, &file);
+        let text = shown(&place.run(&["show", "--git-trunk"]));
+        for expected in [
+            "The project ID would change from none to new-name.",
+            "The domains would change from none to an empty list.",
+            "`a.b` would be excluded.",
+            "The project's entry `git.no-force-push` would be added.",
+            "The project's entry `rust.no-unwrap` would be removed.",
+            "The project's waivers for `git.no-force-push` would change.",
+        ] {
+            assert!(text.contains(expected), "{expected}\n{text}");
+        }
+        place.write(FILE, "nonsense");
+        let text = shown(&place.run(&["show", "--git-trunk"]));
+        assert!(text.contains("pending changes are not known"), "{text}");
+        assert_eq!(place.run(&["check", "--git-trunk"]).status.code(), Some(1));
+    }
+
+    #[test]
+    fn a_worktree_follows_the_trunk_without_a_merge() {
+        let place = Place::with_trunk("worktree");
+        let tree = place.home.join("tree");
+        let path = tree.to_str().unwrap();
+        place.git(
+            &place.project,
+            &["worktree", "add", "-q", "-b", "old", path],
+        );
+        place.git(&place.project, &["switch", "-q", "main"]);
+        place.write(FILE, &LOW.replace("contained", "severe"));
+        place.write(&format!("{RULES}-old/c.md"), "# Not a rule folder\n");
+        place.commit();
+        place.git(&place.project, &["push", "-q", "origin", "main"]);
+        let text = shown(&place.run_in(&tree, &["show", "--git-trunk"]));
+        let id = place.git(&place.project, &["rev-parse", "main"]);
+        assert!(text.contains(&id[..7]), "{text}");
+        assert!(text.contains("The risk tier would change from severe to elevated."));
+    }
+
+    #[test]
+    fn without_a_trunk_the_working_folder_decides_and_the_text_says_why() {
+        let place = Place::with_trunk("shallow");
+        place.git(&place.project, &["push", "-q", "origin", "lower"]);
+        let url = format!("file://{}", place.home.join("upstream.git").display());
+        let shallow = [
+            "clone", "-q", "--depth", "1", "--branch", "lower", &url, "shallow",
+        ];
+        place.git(&place.home, &shallow);
+        let clone = place.home.join("shallow");
+        let text = shown(&place.run_in(&clone, &["show", "--git-trunk"]));
+        let why = "the working folder, because this clone has no commit for `origin/HEAD`.";
+        assert!(text.contains(why), "{text}");
+        place.git(
+            &clone,
+            &[
+                "fetch",
+                "-q",
+                "--depth",
+                "1",
+                "origin",
+                "main:refs/remotes/origin/main",
+            ],
+        );
+        let named = ["show", "--git-trunk", "--git-trunk-ref", "origin/main"];
+        let text = shown(&place.run_in(&clone, &named));
+        assert!(text.contains("Project rules: origin/main at "), "{text}");
+
+        let plain = Place::new("no-repository");
+        // The build folder of this project is in a repository of its own.
+        let mut command = plain.command(&plain.project);
+        command.env("GIT_CEILING_DIRECTORIES", &plain.home);
+        let text = shown(&command.args(["show", "--git-trunk"]).output().unwrap());
+        assert!(
+            text.contains("because the project is not a Git repository."),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_trunk_without_a_project_file_lets_a_new_project_be_set_up() {
+        let place = Place::with_trunk("new-project");
+        place.git(&place.project, &["rm", "-qr", ".config"]);
+        place.git(&place.project, &["commit", "-qm", "remove"]);
+        place.git(&place.project, &["push", "-qf", "origin", "lower:main"]);
+        place.write(FILE, LOW);
+        let text = shown(&place.run(&["show", "--git-trunk"]));
+        assert!(
+            text.contains("because `origin/main` has no project file."),
+            "{text}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_on_the_trunk_is_refused() {
+        let place = Place::with_trunk("trunk-link");
+        std::os::unix::fs::symlink("a.md", place.project.join(RULES).join("b.md")).unwrap();
+        place.commit();
+        let named = ["show", "--git-trunk", "--git-trunk-ref", "lower"];
+        let found = problem(&place.run(&named));
+        assert!(
+            found["detail"]
+                .as_str()
+                .unwrap()
+                .contains("it is a link or a submodule")
+        );
+    }
+
+    #[test]
+    fn a_repository_that_git_refuses_is_not_read_as_no_repository() {
+        let place = Place::with_trunk("broken");
+        fs::write(place.project.join(".git/config"), "[core\n").unwrap();
+        assert_eq!(
+            problem(&place.run(&["show", "--git-trunk"]))["exit_code"],
+            5
+        );
+    }
+
+    #[test]
+    fn every_type_of_problem_has_a_section_on_the_page() {
+        let source = include_str!("../../rules-management-engine/src/error.rs");
+        let page = include_str!("../../../docs/reference/errors.md");
+        let mapping = source.split("let (slug").nth(1).unwrap();
+        let slugs: Vec<&str> = mapping
+            .split("=> (")
+            .skip(1)
+            .filter_map(|arm| arm.split('"').nth(1))
+            .collect();
+        let headings: Vec<&str> = page
+            .lines()
+            .filter_map(|line| line.strip_prefix("## "))
+            .collect();
+        assert!(slugs.len() > 5);
+        assert_eq!(slugs, headings);
+    }
+}

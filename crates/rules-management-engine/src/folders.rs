@@ -1,0 +1,119 @@
+//! Where the user's files and the project are.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use crate::error::EngineError;
+
+const TOOL: &str = "rules-management";
+
+/// The folders from the environment. Nothing is created.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Folders {
+    home: Option<PathBuf>,
+    config: Option<PathBuf>,
+    data: Option<PathBuf>,
+}
+
+impl Folders {
+    /// Reads `HOME`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` through `variable`. One
+    /// that is empty or relative is ignored.
+    pub fn new(variable: impl Fn(&str) -> Option<OsString>) -> Self {
+        let folder = |name: &str| {
+            let path = PathBuf::from(variable(name)?);
+            path.is_absolute().then_some(path)
+        };
+        let home = folder("HOME").or_else(|| folder("USERPROFILE"));
+        let in_home = |rest: &str| home.as_ref().map(|home| home.join(rest));
+        Self {
+            config: folder("XDG_CONFIG_HOME").or_else(|| in_home(".config")),
+            data: folder("XDG_DATA_HOME").or_else(|| in_home(".local/share")),
+            home,
+        }
+    }
+
+    /// The user's file, or nothing if no folder for it is known.
+    #[must_use]
+    pub fn user_file(&self) -> Option<PathBuf> {
+        let config = self.config.as_ref()?;
+        Some(config.join(TOOL).join("config.toml"))
+    }
+
+    /// The folder of the user's rules.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::NoHome`] if neither variable is set.
+    pub fn user_rules(&self) -> Result<PathBuf, EngineError> {
+        let purpose = "the user's rules";
+        let data = self.data.as_ref().ok_or(EngineError::NoHome { purpose })?;
+        Ok(data.join(TOOL).join("rules"))
+    }
+
+    /// Whether `folder` can be a project. The home folder cannot, because its
+    /// `.config` holds the user's own file.
+    #[must_use]
+    pub fn is_project(&self, folder: &Path) -> bool {
+        !self.home.as_deref().is_some_and(|home| same(folder, home))
+    }
+
+    /// The project that `folder` is in: the nearest folder upward, below the home
+    /// folder, with a project file or a `.git`, else `folder` itself.
+    #[must_use]
+    pub fn project_of(&self, folder: &Path) -> Option<PathBuf> {
+        let is_root =
+            |one: &&Path| one.join(".git").exists() || one.join(".config").join(TOOL).is_dir();
+        let mut below_home = folder.ancestors().take_while(|one| self.is_project(one));
+        let root = below_home.find(is_root).unwrap_or(folder);
+        self.is_project(root).then(|| root.to_owned())
+    }
+}
+
+fn same(one: &Path, other: &Path) -> bool {
+    match (one.canonicalize(), other.canonicalize()) {
+        (Ok(one), Ok(other)) => one == other,
+        _ => one == other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folders(pairs: &[(&str, &str)]) -> Folders {
+        Folders::new(|name| {
+            let found = pairs.iter().find(|(key, _)| *key == name)?;
+            Some(found.1.into())
+        })
+    }
+
+    #[test]
+    fn a_variable_that_is_empty_or_relative_is_ignored() {
+        let found = folders(&[
+            ("HOME", "/home/ana"),
+            ("XDG_CONFIG_HOME", ""),
+            ("XDG_DATA_HOME", "data"),
+        ]);
+        let file = PathBuf::from("/home/ana/.config/rules-management/config.toml");
+        assert_eq!(found.user_file(), Some(file));
+        let rules = PathBuf::from("/home/ana/.local/share/rules-management/rules");
+        assert_eq!(found.user_rules().unwrap(), rules);
+    }
+
+    #[test]
+    fn an_xdg_variable_needs_no_home_folder() {
+        let found = folders(&[("XDG_DATA_HOME", "/data")]);
+        let rules = PathBuf::from("/data/rules-management/rules");
+        assert_eq!(found.user_rules().unwrap(), rules);
+        assert_eq!(found.user_file(), None);
+        assert!(folders(&[]).user_rules().is_err());
+    }
+
+    #[test]
+    fn the_home_folder_is_no_project() {
+        let found = folders(&[("HOME", "/home/ana")]);
+        assert_eq!(found.project_of(Path::new("/home/ana")), None);
+        let below = PathBuf::from("/home/ana/work");
+        assert_eq!(found.project_of(&below), Some(below));
+    }
+}

@@ -8,6 +8,13 @@
 | [Design](specs/rules-management/design.md) | How it does it, and the decision log |
 | [Tasks](specs/rules-management/tasks.md) | The phases and their gates |
 
+## Reference
+
+| Page | Holds |
+|---|---|
+| [Command line](reference/command-line.md) | Commands, options, files and exit codes |
+| [Errors](reference/errors.md) | Every type of problem |
+
 ## Decisions
 
 | Record | Status |

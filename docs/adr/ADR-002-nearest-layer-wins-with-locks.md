@@ -155,3 +155,17 @@ Met when a test with random layers shows that a held lock always wins, and `show
 **Summary:** The decision is recorded before the code.
 
 **Action Required:** Audit when the phase that builds it is done.
+
+### 2026-12-31, after phase 2
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Anchor | Assessment |
+|---|---|---|---|
+| Every combination of four layers is tested, in place of random ones | crates/rules-management-engine/src/assembly.rs | a_held_lock_always_wins | Compliant |
+
+**Summary:** The engine does what was decided, and a test fails without it.
+
+**Action Required:** Test with a real organization layer in phase 5.

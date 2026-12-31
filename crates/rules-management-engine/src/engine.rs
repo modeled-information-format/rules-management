@@ -1,0 +1,186 @@
+//! Reading every source and assembling the set.
+
+use std::path::{Path, PathBuf};
+
+use jiff::civil::Date;
+
+use crate::assembly::{AssembledSet, Origin, assemble};
+use crate::checker::Checker;
+use crate::config::GitSettings;
+use crate::error::EngineError;
+use crate::folder::read_documents;
+use crate::git::{Trunk, read_trunk};
+use crate::layer::{Fault, Layer};
+use crate::pending::changes;
+use crate::project::{PROJECT, Project, ProjectFiles};
+
+/// The name of the user's layer.
+const USER: &str = "user";
+
+/// Where the rules come from.
+#[derive(Debug, Clone, Default)]
+pub struct Sources {
+    /// The organization layers, farthest first.
+    pub organization: Vec<Layer>,
+    /// The folder of the user's rules.
+    pub user_rules: PathBuf,
+    /// The root of the project, if there is one.
+    pub project: Option<PathBuf>,
+    /// The switches.
+    pub git: GitSettings,
+}
+
+/// Which of the project's files decide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    /// Those that are in force.
+    InForce,
+    /// Those in the working folder.
+    Working,
+}
+
+/// The project's files that decide, and those that would after a merge.
+struct Read {
+    project: Project,
+    origin: Origin,
+    working: Option<Project>,
+}
+
+/// Loads, checks and assembles.
+#[derive(Debug)]
+pub struct Engine {
+    checker: Checker,
+}
+
+impl Engine {
+    /// Prepares the engine.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::Ontology`] if the ontology in the program cannot
+    /// be used.
+    pub fn new() -> Result<Self, EngineError> {
+        let checker = Checker::new()?;
+        Ok(Self { checker })
+    }
+
+    /// Reads an organization layer from a folder. The faults of its files are in
+    /// the layer.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::LayerName`] if the name belongs to another layer,
+    /// and [`EngineError::Read`] if the folder cannot be read.
+    pub fn organization_layer(&mut self, name: &str, folder: &Path) -> Result<Layer, EngineError> {
+        if [USER, PROJECT].contains(&name) {
+            let name = name.to_owned();
+            return Err(EngineError::LayerName { name });
+        }
+        // An organization layer that is gone must not look like an empty one.
+        std::fs::read_dir(folder).map_err(|source| crate::folder::unreadable(folder, source))?;
+        let files = read_documents(folder, None)?;
+        Ok(Layer::read(name, files, &mut self.checker))
+    }
+
+    /// Every fault of every layer and of the project file, on the trunk and in
+    /// the working folder.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a source cannot be read at all.
+    pub fn check(&mut self, sources: &Sources) -> Result<Vec<Fault>, EngineError> {
+        let shared = self.shared(sources)?;
+        let read = self.project(sources, View::InForce)?;
+        let mut faults: Vec<Fault> = shared.into_iter().flat_map(|one| one.faults).collect();
+        faults.extend(read.project.layer.faults);
+        let working = read.working.into_iter().flat_map(|one| one.layer.faults);
+        for fault in working {
+            if !faults.contains(&fault) {
+                faults.push(fault);
+            }
+        }
+        Ok(faults)
+    }
+
+    /// The set for the project.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::Refused`] with every fault if a document or the
+    /// project file has one, and another error if a source cannot be read.
+    pub fn assemble(
+        &mut self,
+        sources: &Sources,
+        view: View,
+        today: Date,
+    ) -> Result<AssembledSet, EngineError> {
+        let shared = self.shared(sources)?;
+        let read = self.project(sources, view)?;
+        let layers = shared.iter().chain([&read.project.layer]);
+        let faults: Vec<Fault> = layers.flat_map(|one| one.faults.clone()).collect();
+        if !faults.is_empty() {
+            return Err(EngineError::Refused { faults });
+        }
+        let mut set = assemble(&shared, &read.project, today);
+        set.origin = read.origin;
+        match read.working {
+            Some(working) if working.layer.faults.is_empty() => {
+                set.pending = changes(&read.project, &working);
+            },
+            Some(_) => set.notes.push(
+                "The project's files in the working folder have faults, so pending changes are \
+                 not known. `rules-management check` lists them."
+                    .to_owned(),
+            ),
+            None => {},
+        }
+        Ok(set)
+    }
+
+    fn shared(&mut self, sources: &Sources) -> Result<Vec<Layer>, EngineError> {
+        let files = read_documents(&sources.user_rules, None)?;
+        let user = Layer::read(USER, files, &mut self.checker);
+        let mut shared = sources.organization.clone();
+        shared.push(user);
+        Ok(shared)
+    }
+
+    fn project(&mut self, sources: &Sources, view: View) -> Result<Read, EngineError> {
+        let Some(root) = &sources.project else {
+            return Ok(Read {
+                project: Project::read(ProjectFiles::default(), &mut self.checker),
+                origin: Origin::Folder,
+                working: None,
+            });
+        };
+        if !root.is_dir() {
+            let path = root.display().to_string();
+            return Err(EngineError::ProjectFolder { path });
+        }
+        let working = Project::read(ProjectFiles::from_folder(root)?, &mut self.checker);
+        let in_folder = |origin| Read {
+            project: working.clone(),
+            origin,
+            working: None,
+        };
+        if !sources.git.trunk {
+            return Ok(in_folder(Origin::Folder));
+        }
+        if view == View::Working {
+            let why = "this is a preview".to_owned();
+            return Ok(in_folder(Origin::FolderBecause(why)));
+        }
+        match read_trunk(root, sources.git.trunk_ref.as_deref())? {
+            Trunk::Absent(why) => Ok(in_folder(Origin::FolderBecause(why))),
+            Trunk::Found(commit, files) => Ok(Read {
+                project: Project::read(files, &mut self.checker),
+                origin: Origin::Trunk {
+                    branch: commit.branch,
+                    commit: commit.id,
+                    date: commit.date,
+                },
+                working: Some(working),
+            }),
+        }
+    }
+}
