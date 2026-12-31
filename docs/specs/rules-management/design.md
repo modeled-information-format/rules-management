@@ -173,7 +173,8 @@ exclude = ["writing.short-sentences"]
 ```
 
 An unknown key or a wrong type is an error that names the file and the key. So is a value that could never match, such as a technology in
-capitals. A link in the project that leads out of it is refused, and so is every link on the trunk.
+capitals. A link in the project that leads out of it is refused, and so is every link in
+the rules folder on the trunk.
 
 ## What clients see
 
@@ -327,3 +328,7 @@ tests that a held lock always wins. A real Claude Code session tests the hook an
 | D37 | A risk tier is refused if no layer has a risk scale | Derived from 4.7: a misspelled tier would leave a rule out in silence |
 | D38 | A text is split between entries, and never inside one. A single entry that is longer than the limit has a part of its own | Derived from 5.6 |
 | D39 | `show` prints the first part, and `--part` another one | Derived from 5.6 and 8.2 |
+| D40 | The engine and its commands also use `clap`, `jiff`, `serde`, `serde_json`, `thiserror` and `toml`, which the template uses | Owner, 2026-12-31, as "basic ones the template already uses" when phase 2 was started. Only `clap` and `serde` were named in the question |
+| D41 | The trunk is a branch. A tag with the same name does not count | Derived from 2.7: a tag needs no review |
+| D42 | A waiver with an `effective_date` counts from that day | Derived from the trait `renewable` |
+| D43 | If the trunk has a link in place of `.config` or of the folder in it, the working folder decides, and the text says so | Derived from 2.8 |

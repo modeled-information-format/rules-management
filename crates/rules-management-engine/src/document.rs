@@ -95,6 +95,8 @@ pub struct Waiver {
     pub reason: String,
     /// Who answers for it.
     pub owner: String,
+    /// The first day on which it counts, in UTC, if it has one.
+    pub first_day: Option<Date>,
     /// The last day on which it counts, in UTC.
     pub last_day: Date,
 }
@@ -159,21 +161,27 @@ impl EntryFields {
     ///
     /// # Errors
     ///
-    /// Returns the fault if the statement has more than one "shall".
-    pub fn into_document(self, kind: EntryKind) -> Result<Document, String> {
-        let shalls = self
-            .statement
-            .split(|one: char| !one.is_alphanumeric())
+    /// Returns each fault: more than one "shall", a statement that is not on one
+    /// line, and each language that is not known.
+    pub fn into_document(self, kind: EntryKind) -> Result<Document, Vec<String>> {
+        let mut faults = Vec::new();
+        let words = self.statement.split(|one: char| !one.is_alphanumeric());
+        let shalls = words
             .filter(|word| word.eq_ignore_ascii_case("shall"))
             .count();
         if shalls != 1 {
-            return Err(format!(
+            faults.push(format!(
                 "entity.statement: a statement has one 'shall', and this one has {shalls}"
             ));
         }
-        let mut named = self.applies_to.languages.iter().flatten();
-        if let Some(fault) = named.find_map(|one| languages::fault(one)) {
-            return Err(format!("entity.applies_to.languages: {fault}"));
+        if self.statement.contains(char::is_control) {
+            faults.push("entity.statement: it has a line end or a control character".to_owned());
+        }
+        let named = self.applies_to.languages.iter().flatten();
+        let unknown = named.filter_map(|one| languages::fault(one));
+        faults.extend(unknown.map(|fault| format!("entity.applies_to.languages: {fault}")));
+        if !faults.is_empty() {
+            return Err(faults);
         }
         if self.status.is_some_and(|status| status != "active") {
             return Ok(Document::Unused);
@@ -207,6 +215,7 @@ pub struct WaiverFields {
     projects: BTreeSet<String>,
     reason: String,
     owner: Owner,
+    effective_date: Option<String>,
     expiration_date: String,
 }
 
@@ -215,8 +224,10 @@ impl WaiverFields {
     ///
     /// # Errors
     ///
-    /// Returns the fault if the owner names nobody or the date is no date.
-    pub fn into_document(self) -> Result<Document, String> {
+    /// Returns each fault: an owner that names nobody, an empty reason, and dates
+    /// that are none or that are in the wrong order.
+    pub fn into_document(self) -> Result<Document, Vec<String>> {
+        let mut faults = Vec::new();
         let owner = self.owner;
         let parts = [owner.name, owner.role, owner.department, owner.contact];
         let parts: Vec<String> = parts
@@ -225,21 +236,37 @@ impl WaiverFields {
             .filter(|one| !one.is_empty())
             .collect();
         if parts.is_empty() {
-            return Err("entity.owner: it names nobody".to_owned());
+            faults.push("entity.owner: it names nobody".to_owned());
         }
-        let last_day = self.expiration_date.parse().map_err(|_| {
-            format!(
-                "entity.expiration_date: '{}' is no date",
-                self.expiration_date
-            )
-        })?;
-        Ok(Document::Waiver(Waiver {
-            id: self.rule_id,
-            projects: self.projects,
-            reason: one_line(&self.reason),
-            owner: parts.join(", "),
-            last_day,
-        }))
+        let reason = one_line(&self.reason);
+        if reason.is_empty() {
+            faults.push("entity.reason: it is empty".to_owned());
+        }
+        let mut day = |key: &str, text: &str| {
+            let day = text.parse::<Date>().ok();
+            if day.is_none() {
+                faults.push(format!("entity.{key}: '{text}' is no date"));
+            }
+            day
+        };
+        let first_day = self
+            .effective_date
+            .and_then(|text| day("effective_date", &text));
+        let last_day = day("expiration_date", &self.expiration_date);
+        if last_day.is_some() && first_day > last_day {
+            faults.push("entity.effective_date: it is after the expiration date".to_owned());
+        }
+        match last_day {
+            Some(last_day) if faults.is_empty() => Ok(Document::Waiver(Waiver {
+                id: self.rule_id,
+                projects: self.projects,
+                reason,
+                owner: parts.join(", "),
+                first_day,
+                last_day,
+            })),
+            _ => Err(faults),
+        }
     }
 }
 

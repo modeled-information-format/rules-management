@@ -1,7 +1,7 @@
 //! The assembled set as Markdown.
 
 use crate::assembly::{AssembledSet, Origin, Selected, Undecided};
-use crate::document::EntryKind;
+use crate::document::{EntryKind, one_line};
 use crate::error::EngineError;
 use crate::project::FILE;
 
@@ -87,6 +87,9 @@ impl AssembledSet {
             ("Pending on this branch", pending.collect()),
             ("Notes", self.notes.clone()),
         ];
+        // Nothing that a file says can add a heading or an item.
+        let items = sections.iter_mut().flat_map(|(_, items)| items);
+        items.for_each(|item| *item = one_line(item));
         sections.retain(|(_, items)| !items.is_empty());
         sections
     }
@@ -221,7 +224,7 @@ mod tests {
     fn a_text_is_split_only_when_it_is_longer_than_the_limit() {
         let one = |size: usize| set(1, &"ü".repeat(size)).parts();
         let characters = |text: &str| text.char_indices().count();
-        let rest = characters(&one(0)[0]);
+        let rest = characters(&one(1)[0]) - 1;
         let full = one(PART_LIMIT - rest);
         assert_eq!((full.len(), characters(&full[0])), (1, PART_LIMIT));
         assert_eq!(one(PART_LIMIT - rest + 1).len(), 2);

@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::document::{RuleId, Waiver};
 use crate::project::Project;
+use crate::scale::RiskScale;
 
 /// Each change from `trunk` to `working`, as a sentence without its last part.
 pub fn changes(trunk: &Project, working: &Project) -> Vec<String> {
@@ -29,6 +30,13 @@ pub fn changes(trunk: &Project, working: &Project) -> Vec<String> {
     found.extend(removed.map(|id| format!("`{id}` would not be excluded any more")));
     entries(trunk, working, &mut found);
     waivers(trunk, working, &mut found);
+    let scales = |project: &Project| -> Vec<RiskScale> {
+        let all = project.layer.scales.iter();
+        all.map(|(_, scale)| scale.clone()).collect()
+    };
+    if scales(trunk) != scales(working) {
+        found.push("The project's risk scale would change".to_owned());
+    }
     found
 }
 

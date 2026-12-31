@@ -45,7 +45,7 @@ doc-build:
 
 # The engine depends on no crate of the template (ADR-005)
 no-template-crate:
-    ! cargo tree --workspace --prefix none | grep -E '^(mcpref|rmcp)'
+    tree="$(cargo tree --workspace --prefix none)"; ! grep -E '^(mcpref|rmcp)' <<<"$tree"
 
 deny:
     cargo deny check

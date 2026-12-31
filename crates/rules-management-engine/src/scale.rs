@@ -31,11 +31,11 @@ impl RiskScale {
     /// # Errors
     ///
     /// Returns the fault if two tiers have one name.
-    pub fn into_document(self) -> Result<Document, String> {
+    pub fn into_document(self) -> Result<Document, Vec<String>> {
         let mut seen = BTreeSet::new();
         let twice = self.tiers.iter().find(|tier| !seen.insert(&tier.id));
         if let Some(tier) = twice {
-            return Err(format!("entity.tiers: '{}' is there twice", tier.id));
+            return Err(vec![format!("entity.tiers: '{}' is there twice", tier.id)]);
         }
         Ok(Document::Scale(self))
     }

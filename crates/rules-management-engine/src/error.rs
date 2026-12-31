@@ -44,8 +44,8 @@ pub enum EngineError {
         /// The names.
         names: String,
     },
-    /// An organization layer has a name that another layer has.
-    #[error("an organization layer cannot have the name '{name}'")]
+    /// An organization layer has no name, or one that another layer has.
+    #[error("an organization layer cannot have the name '{name}': it is empty or taken")]
     LayerName {
         /// The name.
         name: String,
@@ -63,6 +63,18 @@ pub enum EngineError {
         part: usize,
         /// How many there are.
         parts: usize,
+    },
+    /// A trunk is named, and trunk reading is off.
+    #[error("the trunk '{name}' is named, but trunk reading is off")]
+    TrunkOff {
+        /// The trunk.
+        name: String,
+    },
+    /// The output could not be written.
+    #[error("cannot write the output: {source}")]
+    Write {
+        /// The cause.
+        source: std::io::Error,
     },
     /// Git could not be used.
     #[error("cannot read the trunk with git: {message}")]
@@ -85,11 +97,42 @@ fn refused(faults: &[Fault]) -> String {
     format!("{} {noun} in the rules: {}", list.len(), list.join("; "))
 }
 
+/// The slug, title, status and exit code of a type of problem, and what to do.
+type Kind = (&'static str, &'static str, u16, u8, &'static str);
+
 impl EngineError {
     /// The same failure as a problem.
     #[must_use]
     pub fn problem(&self) -> Problem {
-        let (slug, title, status, exit_code, fix) = match self {
+        let (slug, title, status, exit_code, fix) = self.kind();
+        let applicability = if exit_code == 70 {
+            Applicability::Unspecified
+        } else {
+            Applicability::MaybeIncorrect
+        };
+        let faults = match self {
+            Self::Refused { faults } => faults.clone(),
+            _ => Vec::new(),
+        };
+        Problem {
+            type_uri: format!("{PROBLEM_BASE}#{slug}"),
+            title,
+            status,
+            detail: self.to_string(),
+            exit_code,
+            retry_after: None,
+            suggested_fix: SuggestedFix {
+                description: fix.to_owned(),
+                applicability,
+            },
+            code_actions: Vec::new(),
+            faults,
+        }
+    }
+
+    /// What every occurrence of this type has in common.
+    const fn kind(&self) -> Kind {
+        match self {
             Self::NoHome { .. } => (
                 "no-home-folder",
                 "No home folder",
@@ -130,7 +173,7 @@ impl EngineError {
                 "The name of a layer is taken",
                 400,
                 4,
-                "choose another name than 'user' and 'project'",
+                "choose a name that no other layer has, and not 'user' or 'project'",
             ),
             Self::Refused { .. } => (
                 "rules-refused",
@@ -146,6 +189,20 @@ impl EngineError {
                 2,
                 "name a part from 1 to the number of parts",
             ),
+            Self::TrunkOff { .. } => (
+                "trunk-reading-off",
+                "Trunk reading is off",
+                400,
+                2,
+                "add --git-trunk, or leave out --git-trunk-ref",
+            ),
+            Self::Write { .. } => (
+                "output-failed",
+                "The output cannot be written",
+                500,
+                5,
+                "check that the disk has room and that the target can be written",
+            ),
             Self::Git { .. } => (
                 "git-failed",
                 "Git failed",
@@ -160,29 +217,6 @@ impl EngineError {
                 70,
                 "report this as a bug",
             ),
-        };
-        let applicability = if exit_code == 70 {
-            Applicability::Unspecified
-        } else {
-            Applicability::MaybeIncorrect
-        };
-        let faults = match self {
-            Self::Refused { faults } => faults.clone(),
-            _ => Vec::new(),
-        };
-        Problem {
-            type_uri: format!("{PROBLEM_BASE}#{slug}"),
-            title,
-            status,
-            detail: self.to_string(),
-            exit_code,
-            retry_after: None,
-            suggested_fix: SuggestedFix {
-                description: fix.to_owned(),
-                applicability,
-            },
-            code_actions: Vec::new(),
-            faults,
         }
     }
 }

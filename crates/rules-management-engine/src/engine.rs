@@ -1,5 +1,6 @@
 //! Reading every source and assembling the set.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use jiff::civil::Date;
@@ -92,7 +93,7 @@ impl Engine {
     pub fn check(&mut self, sources: &Sources) -> Result<Vec<Fault>, EngineError> {
         let shared = self.shared(sources)?;
         let read = self.project(sources, View::InForce)?;
-        let mut faults = all_faults(&shared, &read.project);
+        let mut faults = on_trunk(all_faults(&shared, &read.project), &read.origin);
         let working = read.working.iter();
         for fault in working.flat_map(|one| all_faults(&shared, one)) {
             if !faults.contains(&fault) {
@@ -116,7 +117,7 @@ impl Engine {
     ) -> Result<AssembledSet, EngineError> {
         let shared = self.shared(sources)?;
         let read = self.project(sources, view)?;
-        let faults = all_faults(&shared, &read.project);
+        let faults = on_trunk(all_faults(&shared, &read.project), &read.origin);
         if !faults.is_empty() {
             return Err(EngineError::Refused { faults });
         }
@@ -139,6 +140,12 @@ impl Engine {
     fn shared(&mut self, sources: &Sources) -> Result<Vec<Layer>, EngineError> {
         let files = read_documents(&sources.user_rules, None)?;
         let user = Layer::read(USER, files, &mut self.checker);
+        let mut names = BTreeSet::from(["", USER, PROJECT]);
+        let mut layers = sources.organization.iter();
+        if let Some(layer) = layers.find(|one| !names.insert(&one.name)) {
+            let name = layer.name.clone();
+            return Err(EngineError::LayerName { name });
+        }
         let mut shared = sources.organization.clone();
         shared.push(user);
         Ok(shared)
@@ -190,5 +197,15 @@ fn all_faults(shared: &[Layer], project: &Project) -> Vec<Fault> {
     let layers = shared.iter().chain([&project.layer]);
     let mut faults: Vec<Fault> = layers.flat_map(|one| one.faults.clone()).collect();
     faults.extend(scale::faults(shared, project));
+    faults
+}
+
+/// Names the branch before each of the project's files that was read from it, as
+/// Git does.
+fn on_trunk(mut faults: Vec<Fault>, origin: &Origin) -> Vec<Fault> {
+    if let Origin::Trunk { branch, .. } = origin {
+        let own = faults.iter_mut().filter(|fault| fault.layer == PROJECT);
+        own.for_each(|fault| fault.file = format!("{branch}:{}", fault.file));
+    }
     faults
 }

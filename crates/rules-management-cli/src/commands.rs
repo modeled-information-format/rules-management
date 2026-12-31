@@ -46,7 +46,7 @@ fn sources(args: &SourceArgs) -> Result<Sources, EngineError> {
         organization: Vec::new(),
         user_rules: folders.user_rules()?,
         project,
-        git: args.git().over(file.git),
+        git: args.git().over(file.git)?,
     })
 }
 

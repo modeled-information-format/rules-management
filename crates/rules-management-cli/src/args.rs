@@ -9,8 +9,6 @@ use rules_management_engine::GitChoices;
 #[derive(Debug, Parser)]
 #[command(name = "rules-management", version)]
 pub struct Args {
-    #[command(flatten)]
-    pub sources: SourceArgs,
     #[command(subcommand)]
     pub command: Command,
 }
@@ -28,12 +26,16 @@ pub enum Format {
 pub enum Command {
     /// Check every layer and the project file, and print every fault. Ends with 1 if there is one.
     Check {
+        #[command(flatten)]
+        sources: SourceArgs,
         /// Default: pretty on a terminal, else json.
         #[arg(long)]
         format: Option<Format>,
     },
     /// Print the rules for the project.
     Show {
+        #[command(flatten)]
+        sources: SourceArgs,
         /// Use the project's files in the working folder, also when trunk reading is on.
         #[arg(long)]
         working: bool,
@@ -56,7 +58,7 @@ pub enum Command {
 #[derive(Debug, Group)]
 pub struct SourceArgs {
     /// The project's folder. Default: the nearest folder upward with a project file or a `.git`.
-    #[arg(long, global = true, value_name = "FOLDER")]
+    #[arg(long, value_name = "FOLDER")]
     pub project: Option<PathBuf>,
     #[command(flatten)]
     trunk: TrunkArgs,
@@ -67,23 +69,23 @@ pub struct SourceArgs {
 #[derive(Debug, Group)]
 struct TrunkArgs {
     /// Read the project's rules from the trunk. Off by default. Runs `git`, and never fetches.
-    #[arg(long, global = true, overrides_with = "no_git_trunk")]
+    #[arg(long, overrides_with = "no_git_trunk")]
     git_trunk: bool,
     /// Read the project's rules from the working folder, whatever the user's file says.
-    #[arg(long, global = true, overrides_with = "git_trunk")]
+    #[arg(long, overrides_with = "git_trunk")]
     no_git_trunk: bool,
-    /// The trunk, such as origin/develop. Default: the branch that origin/HEAD names.
-    #[arg(long, global = true, value_name = "REF")]
+    /// The trunk, such as origin/develop. Needs trunk reading. Default: the branch that origin/HEAD names.
+    #[arg(long, value_name = "REF")]
     git_trunk_ref: Option<String>,
 }
 
 #[derive(Debug, Group)]
 struct TrailerArgs {
     /// Let `record` add a trailer to a commit. Off by default. No command uses it yet.
-    #[arg(long, global = true, overrides_with = "no_git_trailer")]
+    #[arg(long, overrides_with = "no_git_trailer")]
     git_trailer: bool,
     /// Add no trailer, whatever the user's file says.
-    #[arg(long, global = true, overrides_with = "git_trailer")]
+    #[arg(long, overrides_with = "git_trailer")]
     no_git_trailer: bool,
 }
 

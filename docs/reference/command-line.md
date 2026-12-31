@@ -20,8 +20,8 @@ The program `rules-management` checks and prints the rules and preferences for A
 ## Synopsis
 
 ```text
-rules-management [SOURCE OPTIONS] check [--format FORMAT]
-rules-management [SOURCE OPTIONS] show  [--working] [--part NUMBER] [--format FORMAT]
+rules-management check [SOURCE OPTIONS] [--format FORMAT]
+rules-management show  [SOURCE OPTIONS] [--working] [--part NUMBER] [--format FORMAT]
 rules-management hook [--format FORMAT]
 ```
 
@@ -43,14 +43,16 @@ rules-management hook [--format FORMAT]
 
 ## Source options
 
+They belong to `check` and `show`, and stand after the command.
+
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `--project` | Folder | The nearest folder upward, below the home folder, with a project file or a `.git`; else the current folder | The project. The home folder is never a project |
+| `--project` | Folder | The nearest folder upward, below the home folder, with a project file or a `.git`; else the current folder | The project. The home folder is never a project, nor is another folder whose `.config` holds the user's own file |
 | `--git-trunk`, `--no-git-trunk` | Flags | Off | Reads the project's rules from the trunk. Runs `git`, and never fetches |
-| `--git-trunk-ref` | Git ref | The branch that `origin/HEAD` names | The trunk |
+| `--git-trunk-ref` | Git ref | The branch that `origin/HEAD` names | The trunk: a branch, and never a tag. An error if trunk reading is off |
 | `--git-trailer`, `--no-git-trailer` | Flags | Off | No command uses it yet |
 
-An option on the command line wins over the user's file.
+An option on the command line wins over the user's file. Of two switches that disagree, the last one wins.
 
 ## Environment variables
 
@@ -71,7 +73,8 @@ A value that is empty or not a full path is ignored.
 | `.config/rules-management/config.toml` in the project | Read | The project file |
 | `.config/rules-management/rules/**/*.md` in the project | Read | The project's rules |
 
-Each `.md` file in a rules folder is a MIF document of the ontology `ai-rules`. Other files are ignored.
+Each `.md` file in a rules folder is a MIF document of the ontology `ai-rules`. Other files
+and hidden ones are ignored. In a project, a link that leads out of it is an error. On the trunk, every link in the rules folder is one.
 
 ## The user's file
 
@@ -105,7 +108,7 @@ A key that is not in these tables is an error. `git` and `layers` are errors in 
 | 1 | `check` found a fault |
 | 2 | The command line is wrong, or there is no such part |
 | 4 | A file or folder is missing or not valid |
-| 5 | Git failed |
+| 5 | Git failed, or the output could not be written |
 | 70 | A bug |
 
 Each problem behind the codes 2 to 70 is described in [errors](errors.md), except wrong options.

@@ -153,7 +153,7 @@ Met when a test shows that a statement without a pattern, and one with two "shal
 
 **Action Required:** Audit when the phase that builds it is done.
 
-### 2026-12-31, after phase 2
+### 2026-12-31
 
 **Status:** Compliant
 
@@ -163,6 +163,6 @@ Met when a test shows that a statement without a pattern, and one with two "shal
 |---|---|---|---|
 | A statement without a pattern, and one with two "shall", are refused | crates/rules-management-engine/tests/layers.rs | each_broken_document_is_refused_with_its_layer_and_file | Compliant |
 
-**Summary:** The engine does what was decided, and a test fails without it.
+**Summary:** After phase 2: the engine does what was decided, and a test fails without it.
 
 **Action Required:** None.

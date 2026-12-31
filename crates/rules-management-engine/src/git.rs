@@ -8,8 +8,11 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 use crate::error::EngineError;
-use crate::folder::is_document;
+use crate::folder::{is_document, is_hidden};
 use crate::project::{FILE, FOLDER, ProjectFiles, RULES};
+
+/// The folder above this program's own in a project.
+const CONFIG: &str = ".config";
 
 /// The commit that the project's files come from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +61,9 @@ impl Git<'_> {
         }
         command
             .env("LC_ALL", "C")
+            // A partial clone would fetch a missing object. No transport is allowed,
+            // also for a Git that does not know the second variable.
+            .env("GIT_ALLOW_PROTOCOL", "none")
             .env("GIT_NO_LAZY_FETCH", "1")
             .env("GIT_TERMINAL_PROMPT", "0")
             .stdin(Stdio::null());
@@ -76,6 +82,23 @@ impl Git<'_> {
             return Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned());
         }
         Err(failed(said(&output)))
+    }
+
+    /// The full name of the trunk, and its commit. Only a branch counts, because a
+    /// tag with the same name would win over it.
+    fn trunk(&self, named: Option<&str>) -> Result<Option<(String, String)>, EngineError> {
+        let name = named.unwrap_or("origin/HEAD");
+        let candidates = [format!("refs/remotes/{name}"), format!("refs/heads/{name}")];
+        let own_branch = usize::from(named.is_some());
+        for reference in candidates.into_iter().take(1 + own_branch) {
+            let commit = format!("{reference}^{{commit}}");
+            let found = self.output(&["rev-parse", "--verify", "--quiet", &commit])?;
+            if found.status.success() {
+                let id = String::from_utf8_lossy(&found.stdout).trim().to_owned();
+                return Ok(Some((reference, id)));
+            }
+        }
+        Ok(None)
     }
 
     /// The content of each object, in the order of `ids`.
@@ -135,41 +158,37 @@ pub fn read_trunk(root: &Path, named: Option<&str>) -> Result<Trunk, EngineError
     let inside = git.output(&["rev-parse", "--git-dir"])?;
     if !inside.status.success() {
         let why = said(&inside);
-        if why.contains("not a git repository") {
+        // Other words tell of a repository that is damaged.
+        if why.contains("not a git repository (or any") {
             let why = "the project is not a Git repository";
             return Ok(Trunk::Absent(why.to_owned()));
         }
         return Err(failed(why));
     }
-    let wanted = named.unwrap_or("origin/HEAD");
-    let commit = format!("{wanted}^{{commit}}");
-    let found = git.output(&[
-        "rev-parse",
-        "--verify",
-        "--quiet",
-        "--end-of-options",
-        &commit,
-    ])?;
-    if !found.status.success() {
-        let why = format!("this clone has no commit for `{wanted}`");
+    let Some((reference, id)) = git.trunk(named)? else {
+        let wanted = named.unwrap_or("origin/HEAD");
+        let why = format!("this clone has no branch `{wanted}` with a commit");
         return Ok(Trunk::Absent(why));
-    }
-    let id = String::from_utf8_lossy(&found.stdout).trim().to_owned();
+    };
     let branch = match named {
         Some(name) => name.to_owned(),
-        None => git.text(&["rev-parse", "--abbrev-ref", wanted])?,
+        None => git.text(&["rev-parse", "--abbrev-ref", &reference])?,
     };
-    let listed = git.text(&["ls-tree", "-r", "-z", &id, "--", FOLDER])?;
-    let Some(files) = read_files(&git, &listed)? else {
-        return Ok(Trunk::Absent(format!("`{branch}` has no project file")));
+    let listed = git.text(&["ls-tree", "-r", "-z", &id, "--", CONFIG])?;
+    let files = match read_files(&git, &listed)? {
+        Ok(files) => files,
+        Err(why) => return Ok(Trunk::Absent(format!("`{branch}` {why}"))),
     };
     let date = git.text(&["rev-list", "-1", "--no-commit-header", "--format=%cs", &id])?;
     Ok(Trunk::Found(Commit { branch, id, date }, files))
 }
 
 /// Reads what `ls-tree -z` listed: `<mode> <type> <id>`, a tab, and the path.
-/// Nothing if there is no project file.
-fn read_files(git: &Git<'_>, listed: &str) -> Result<Option<ProjectFiles>, EngineError> {
+/// Else, why there is no project file.
+fn read_files(
+    git: &Git<'_>,
+    listed: &str,
+) -> Result<Result<ProjectFiles, &'static str>, EngineError> {
     let mut files = ProjectFiles::default();
     let mut wanted = Vec::new();
     let mut has_file = false;
@@ -177,24 +196,29 @@ fn read_files(git: &Git<'_>, listed: &str) -> Result<Option<ProjectFiles>, Engin
         let Some((about, path)) = line.split_once('\t') else {
             continue;
         };
-        let is_in_rules = Path::new(path).starts_with(RULES);
-        let is_rule = is_in_rules && (is_document(path) || path == RULES);
+        let mut about = about.split(' ');
+        let is_file = about.next().is_some_and(|mode| mode.starts_with("100"));
+        if !is_file && [CONFIG, FOLDER].contains(&path) {
+            return Ok(Err(
+                "has a link in place of the folder for the project file",
+            ));
+        }
+        let in_rules = Path::new(path).strip_prefix(RULES).ok();
+        let is_rule = in_rules.is_some_and(|one| !is_hidden(one) && (is_document(one) || !is_file));
         has_file |= path == FILE;
         if path != FILE && !is_rule {
             continue;
         }
-        let mut about = about.split(' ');
-        let is_file = about.next().is_some_and(|mode| mode.starts_with("100"));
         match about.nth(1) {
             Some(id) if is_file => wanted.push((path.to_owned(), id.to_owned())),
             _ => {
-                let why = "on the trunk it is a link or a submodule, and not a file";
+                let why = "it is a link or a submodule, and not a file";
                 files.rules.refused.push((path.to_owned(), why.to_owned()));
             },
         }
     }
     if !has_file {
-        return Ok(None);
+        return Ok(Err("has no project file"));
     }
     let (paths, ids): (Vec<String>, Vec<String>) = wanted.into_iter().unzip();
     for (path, content) in paths.into_iter().zip(git.objects(&ids)?) {
@@ -204,7 +228,7 @@ fn read_files(git: &Git<'_>, listed: &str) -> Result<Option<ProjectFiles>, Engin
             files.rules.documents.push((path, content));
         }
     }
-    Ok(Some(files))
+    Ok(Ok(files))
 }
 
 #[cfg(test)]

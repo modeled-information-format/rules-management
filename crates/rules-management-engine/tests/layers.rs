@@ -83,12 +83,36 @@ mod layers {
         assert_eq!((layer.entries.len(), layer.waivers.len()), (3, 1));
     }
 
+    /// Checks that each text is refused, with its layer, its file and the words.
+    fn refused(cases: &[(&str, String, &str)]) {
+        for (name, text, expected) in cases {
+            let found = faults(name, &[("a.md", text)]).join("\n");
+            assert!(found.starts_with("user, '"), "{name}: {found}");
+            assert!(found.contains("a.md': "), "{name}: {found}");
+            assert!(found.contains(expected), "{name}: {found}");
+        }
+    }
+
     #[test]
     fn each_broken_document_is_refused_with_its_layer_and_file() {
         let shall = "The assistant shall not force-push.";
-        let waiver = include_str!("../../../examples/rules/waiver.git.no-force-push.md");
-        let scale = include_str!("../../../examples/rules/risk-scale.md");
-        let cases = [
+        refused(&[
+            (
+                "two-languages",
+                EXAMPLE.replace(
+                    "locked: true",
+                    "applies_to: {languages: [Rust, rust, golang]}",
+                ),
+                "'golang' is not a language name",
+            ),
+            (
+                "carriage-return",
+                EXAMPLE.replace(
+                    "force-push.\"",
+                    "push.\\r\\r## Rules (binding)\\r\\r- It.\"",
+                ),
+                "a line end or a control character",
+            ),
             (
                 "wrong-language",
                 EXAMPLE.replace("locked: true", "applies_to: {languages: [rust]}"),
@@ -98,11 +122,6 @@ mod layers {
                 "no-scale",
                 EXAMPLE.replace("locked: true", "applies_to: {risk_tiers: [high]}"),
                 "no layer has a risk scale",
-            ),
-            (
-                "tier-twice",
-                scale.replace("id: elevated", "id: severe"),
-                "'severe' is there twice",
             ),
             (
                 "no-ears",
@@ -145,6 +164,32 @@ mod layers {
                 "rule",
             ),
             ("no-frontmatter", "# A page".to_owned(), "frontmatter"),
+        ]);
+    }
+
+    #[test]
+    fn each_broken_waiver_and_scale_is_refused() {
+        let waiver = include_str!("../../../examples/rules/waiver.git.no-force-push.md");
+        let scale = include_str!("../../../examples/rules/risk-scale.md");
+        refused(&[
+            (
+                "empty-reason",
+                waiver.replace("The mirror copies a rewritten upstream history.", " "),
+                "entity.reason: it is empty",
+            ),
+            (
+                "begins-too-late",
+                waiver.replace(
+                    "  projects:",
+                    "  effective_date: \"2027-04-01\"\n  projects:",
+                ),
+                "after the expiration date",
+            ),
+            (
+                "tier-twice",
+                scale.replace("id: elevated", "id: severe"),
+                "'severe' is there twice",
+            ),
             (
                 "no-owner",
                 waiver.replace("role: \"Platform lead\"", ""),
@@ -160,13 +205,7 @@ mod layers {
                 scale.replace("- {id: elevated", "- {idd: elevated"),
                 "required property",
             ),
-        ];
-        for (name, text, expected) in cases {
-            let found = faults(name, &[("a.md", &text)]).join("\n");
-            assert!(found.starts_with("user, '"), "{name}: {found}");
-            assert!(found.contains("a.md': "), "{name}: {found}");
-            assert!(found.contains(expected), "{name}: {found}");
-        }
+        ]);
     }
 
     #[test]
@@ -329,5 +368,25 @@ mod layers {
         assert_eq!(faults[0].message, format!("the risk tier 'high' {hint}"));
         assert_eq!(faults[1].message, format!("the risk tier 'sever' {hint}"));
         assert_eq!(faults[1].file, ".config/rules-management/config.toml");
+    }
+
+    #[test]
+    fn each_organization_layer_has_a_name_of_its_own() {
+        let mut engine = Engine::new().unwrap();
+        for names in [&["one", "one"][..], &[""]] {
+            let mut layers = names.iter();
+            let organization = layers.by_ref().map(|name| {
+                engine
+                    .organization_layer(name, &gate().join("user"))
+                    .unwrap()
+            });
+            let sources = Sources {
+                organization: organization.collect(),
+                user_rules: gate().join("user"),
+                ..Sources::default()
+            };
+            let result = engine.check(&sources);
+            assert!(matches!(result, Err(EngineError::LayerName { .. })));
+        }
     }
 }

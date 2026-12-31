@@ -3,7 +3,7 @@
 use std::io::{ErrorKind, IsTerminal, Write};
 use std::process::ExitCode;
 
-use rules_management_engine::Problem;
+use rules_management_engine::{EngineError, Problem};
 
 /// The result of a command.
 pub struct Output {
@@ -21,7 +21,9 @@ pub fn print(output: &Output) -> ExitCode {
         .and_then(|()| stream.flush());
     match written {
         // The reader, such as `head`, had enough.
-        Err(error) if error.kind() != ErrorKind::BrokenPipe => ExitCode::from(70),
+        Err(source) if source.kind() != ErrorKind::BrokenPipe => {
+            fail(&EngineError::Write { source }.problem())
+        },
         _ => ExitCode::from(u8::from(output.has_findings)),
     }
 }

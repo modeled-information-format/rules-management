@@ -5,7 +5,7 @@ use std::path::Path;
 use crate::checker::Checker;
 use crate::config::ProjectFile;
 use crate::error::EngineError;
-use crate::folder::{Files, leads_out, read_documents, read_optional};
+use crate::folder::{Files, link_fault, read_documents, read_optional};
 use crate::layer::{Fault, Layer};
 
 /// The name of the project layer.
@@ -29,31 +29,29 @@ pub struct ProjectFiles {
 impl ProjectFiles {
     /// Reads them from the working folder.
     pub fn from_folder(root: &Path) -> Result<Self, EngineError> {
-        let path = root.join(FILE);
-        let mut config = read_optional(&path)?;
-        let folder = root.join(RULES);
-        let mut rules = Files::default();
-        if folder.exists() && leads_out(&folder, root)? {
-            let why = "it is a link that leads out of the project";
-            rules.refused.push((RULES.to_owned(), why.to_owned()));
-        } else {
-            rules = read_documents(&folder, Some(root))?;
+        let mut files = Self::default();
+        let (path, folder) = (root.join(FILE), root.join(RULES));
+        match link_fault(&path, Some(root))? {
+            Some(why) => files.rules.refused.push((FILE.to_owned(), why.to_owned())),
+            None => files.config = read_optional(&path)?,
         }
-        if config.is_some() && leads_out(&path, root)? {
-            let why = "it is a link that leads out of the project";
-            rules.refused.push((FILE.to_owned(), why.to_owned()));
-            config = None;
+        if let Some(why) = link_fault(&folder, Some(root))? {
+            files.rules.refused.push((RULES.to_owned(), why.to_owned()));
+            return Ok(files);
         }
+        let mut rules = read_documents(&folder, Some(root))?;
         // The same names as on the trunk, for the text and for `check`.
         let short = |name: &mut String| {
-            let rest = Path::new(name.as_str()).strip_prefix(root);
-            if let Some(rest) = rest.ok().and_then(Path::to_str) {
-                *name = rest.to_owned();
+            if let Ok(rest) = Path::new(name.as_str()).strip_prefix(root) {
+                let parts: Vec<_> = rest.iter().map(|one| one.to_string_lossy()).collect();
+                *name = parts.join("/");
             }
         };
         rules.documents.iter_mut().for_each(|(name, _)| short(name));
         rules.refused.iter_mut().for_each(|(name, _)| short(name));
-        Ok(Self { config, rules })
+        files.rules.documents = rules.documents;
+        files.rules.refused.append(&mut rules.refused);
+        Ok(files)
     }
 }
 

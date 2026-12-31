@@ -52,7 +52,7 @@ is the address of a section on this page.
 ## layer-name-invalid
 
 - **Status:** 400. **Exit code:** 4.
-- **Cause:** An organization layer is named `user` or `project`.
+- **Cause:** An organization layer has no name, the name `user` or `project`, or the name of another one.
 - **Fix:** Choose another name.
 
 ## rules-refused
@@ -67,10 +67,22 @@ is the address of a section on this page.
 - **Cause:** The text has fewer parts than the number after `--part`, or the number is 0.
 - **Fix:** Name a part from 1 to the number of parts.
 
+## trunk-reading-off
+
+- **Status:** 400. **Exit code:** 2.
+- **Cause:** `--git-trunk-ref` names a trunk, and trunk reading is off.
+- **Fix:** Add `--git-trunk`, or leave out `--git-trunk-ref`.
+
+## output-failed
+
+- **Status:** 500. **Exit code:** 5.
+- **Cause:** The result could not be written, for example because the disk is full.
+- **Fix:** Check that the disk has room and that the target can be written.
+
 ## git-failed
 
 - **Status:** 500. **Exit code:** 5.
-- **Cause:** Trunk reading is on, and `git` is not installed or reports an error.
+- **Cause:** Trunk reading is on, and `git` is not installed or reports an error. A file that a partial clone has not fetched is one, because the program does not fetch.
 - **Fix:** Correct what Git reports, or use `--no-git-trunk`.
 
 ## ontology-unusable

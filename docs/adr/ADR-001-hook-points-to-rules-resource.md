@@ -155,7 +155,7 @@ Met when the assistant reads the resource in at least 19 of 20 new Claude Code s
 
 **Action Required:** Audit when the phase that builds it is done.
 
-### 2026-12-31, after phase 1
+### 2026-12-31
 
 **Status:** Compliant
 
@@ -165,6 +165,6 @@ Met when the assistant reads the resource in at least 19 of 20 new Claude Code s
 |---|---|---|---|
 | 20 of 20 clean sessions read the resource, and so did 10 of 10 with the owner's settings | docs/specs/rules-management/tasks.md | Phase 1 | Compliant |
 
-**Summary:** The hook text is enough to make the assistant read the resource in print mode with Opus 5.6.
+**Summary:** After phase 1: the hook text is enough to make the assistant read the resource in print mode with Opus 5.6.
 
 **Action Required:** Test again in interactive sessions when the server is built.

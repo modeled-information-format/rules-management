@@ -52,11 +52,19 @@ impl Checker {
             mif_frontmatter::parse_markdown(text).map_err(|fault| one(fault.to_string()))?;
         let record = mif_frontmatter::md_to_jsonld(&frontmatter, &body)
             .map_err(|fault| one(fault.to_string()))?;
-        let faults = self.faults(&record);
-        if !faults.is_empty() {
-            return Err(faults);
+        let mut faults = self.faults(&record);
+        let document = document(&record);
+        if faults.is_empty() {
+            return document.map_err(|unfit| match unfit {
+                Unfit::Form(fault) => one(fault),
+                Unfit::Content(faults) => faults,
+            });
         }
-        document(&record).map_err(one)
+        // The checks above have found a wrong form already.
+        if let Err(Unfit::Content(others)) = document {
+            faults.extend(others);
+        }
+        Err(faults)
     }
 
     fn faults(&mut self, record: &Value) -> Vec<String> {
@@ -80,26 +88,37 @@ impl Checker {
     }
 }
 
-fn document(record: &Value) -> Result<Document, String> {
+/// Why a record makes no document.
+enum Unfit {
+    /// A field is missing or has the wrong type.
+    Form(String),
+    /// What the fields say is wrong.
+    Content(Vec<String>),
+}
+
+fn document(record: &Value) -> Result<Document, Unfit> {
     let entity = record.get("entity").unwrap_or(&Value::Null);
     let kind = entity.get("entity_type").and_then(Value::as_str);
-    match kind {
+    let made = match kind {
         Some("ai-rule") => fields::<EntryFields>(entity)?.into_document(EntryKind::Rule),
         Some("ai-preference") => {
             fields::<EntryFields>(entity)?.into_document(EntryKind::Preference)
         },
         Some("ai-rule-waiver") => fields::<WaiverFields>(entity)?.into_document(),
         Some("risk-scale") => fields::<RiskScale>(entity)?.into_document(),
-        Some(other) => Err(format!(
-            "entity.entity_type: '{other}' is not one of ai-rule, ai-preference, ai-rule-waiver \
+        Some(other) => {
+            return Err(Unfit::Form(format!(
+                "entity.entity_type: '{other}' is not one of ai-rule, ai-preference, ai-rule-waiver \
              and risk-scale"
-        )),
-        None => Err("entity.entity_type: it is missing".to_owned()),
-    }
+            )));
+        },
+        None => return Err(Unfit::Form("entity.entity_type: it is missing".to_owned())),
+    };
+    made.map_err(Unfit::Content)
 }
 
-fn fields<T: for<'de> Deserialize<'de>>(entity: &Value) -> Result<T, String> {
-    T::deserialize(entity).map_err(|fault| format!("entity: {fault}"))
+fn fields<T: for<'de> Deserialize<'de>>(entity: &Value) -> Result<T, Unfit> {
+    T::deserialize(entity).map_err(|fault| Unfit::Form(format!("entity: {fault}")))
 }
 
 #[cfg(test)]

@@ -112,35 +112,39 @@ impl OneId<'_> {
         self.layers.get(at).map_or("", |layer| &layer.name)
     }
 
-    /// The waiver for this project in the layer that counts longest.
+    /// The waivers of one layer for this rule and this project.
+    fn waivers(&self, at: usize) -> impl Iterator<Item = &Waiver> {
+        let waivers = self.layers.get(at).into_iter();
+        let project = self.project.file.id.as_ref();
+        waivers.flat_map(|layer| &layer.waivers).filter(move |one| {
+            let names = |project| one.projects.contains(project);
+            one.id == *self.id && project.is_some_and(names)
+        })
+    }
+
+    /// The waiver of one layer that counts today, and longest.
     fn waiver(&self, at: usize) -> Option<&Waiver> {
-        let project = self.project.file.id.as_ref()?;
-        let waivers = self.layers.get(at)?.waivers.iter();
-        waivers
-            .filter(|one| one.id == *self.id && one.projects.contains(project))
+        let has_begun = |one: &Waiver| one.first_day.is_none_or(|day| day <= self.today);
+        self.waivers(at)
+            .filter(|one| has_begun(one) && self.today <= one.last_day)
             .max_by_key(|one| one.last_day)
+    }
+
+    fn locks(&self, at: usize) -> bool {
+        self.entry(at).is_some_and(|entry| entry.locked)
     }
 
     /// The farthest layer whose lock holds.
     fn lock(&self, notes: &mut Vec<String>) -> Option<usize> {
-        for at in 0..self.layers.len() {
-            if !self.entry(at).is_some_and(|entry| entry.locked) {
-                continue;
-            }
+        for at in (0..self.layers.len()).filter(|at| self.locks(*at)) {
             let Some(waiver) = self.waiver(at) else {
                 return Some(at);
             };
-            let (id, layer) = (self.id, self.name(at));
-            if waiver.last_day < self.today {
-                notes.push(format!(
-                    "The waiver of {layer} for `{id}` expired. Its last day was {}.",
-                    waiver.last_day
-                ));
-                return Some(at);
-            }
             notes.push(format!(
-                "A waiver of {layer} lifts its lock on `{id}` for this project. Reason: {} \
+                "A waiver of {} lifts its lock on `{}` for this project. Reason: {} \
                  Owner: {}. Last day: {}.",
+                self.name(at),
+                self.id,
                 sentence(&waiver.reason),
                 waiver.owner,
                 waiver.last_day
@@ -151,7 +155,7 @@ impl OneId<'_> {
 
     fn decide(&self, set: &mut AssembledSet) {
         let lock = self.lock(&mut set.notes);
-        self.note_useless_waivers(&mut set.notes);
+        self.note_useless_waivers(lock, &mut set.notes);
         let is_excluded = self.project.file.exclude.contains(self.id);
         let nearest = (0..self.layers.len())
             .rev()
@@ -185,19 +189,34 @@ impl OneId<'_> {
         }
     }
 
-    fn note_useless_waivers(&self, notes: &mut Vec<String>) {
-        for at in 0..self.layers.len() {
-            let has_lock = self.entry(at).is_some_and(|entry| entry.locked);
-            if has_lock || self.waiver(at).is_none() {
-                continue;
-            }
-            notes.push(format!(
-                "The waiver of {} for `{}` is ignored. Only a layer that locks the rule can \
-                 waive its lock.",
-                self.name(at),
-                self.id
-            ));
+    /// Reports each waiver that lifts nothing. `held` is the layer whose lock holds.
+    fn note_useless_waivers(&self, held: Option<usize>, notes: &mut Vec<String>) {
+        let all = (0..self.layers.len()).flat_map(|at| self.waivers(at).map(move |one| (at, one)));
+        let useless = all.filter_map(|(at, waiver)| {
+            let why = self.why_useless(at, waiver, held)?;
+            let (id, layer) = (self.id, self.name(at));
+            Some(format!("The waiver of {layer} for `{id}` {why}"))
+        });
+        notes.extend(useless);
+    }
+
+    fn why_useless(&self, at: usize, waiver: &Waiver, held: Option<usize>) -> Option<String> {
+        if !self.locks(at) {
+            let why = "is ignored. Only a layer that locks the rule can waive its lock.";
+            return Some(why.to_owned());
         }
+        if let Some(holder) = held.filter(|held| *held < at) {
+            let holder = self.name(holder);
+            return Some(format!("is ignored. The lock of {holder} holds."));
+        }
+        if self.waiver(at).is_some() {
+            return None;
+        }
+        let first_day = waiver.first_day.filter(|day| *day > self.today);
+        Some(first_day.map_or_else(
+            || format!("expired. Its last day was {}.", waiver.last_day),
+            |day| format!("has not begun. Its first day is {day}."),
+        ))
     }
 
     fn note_defeated(&self, held: usize, is_excluded: bool, notes: &mut Vec<String>) {
@@ -281,6 +300,7 @@ mod tests {
             projects: ["example".to_owned()].into(),
             reason: "a reason".to_owned(),
             owner: "somebody".to_owned(),
+            first_day: None,
             last_day,
         };
         let has_entry = !matches!(says, Says::Nothing | Says::WaiverAlone);
@@ -419,5 +439,34 @@ mod tests {
     fn an_exclusion_of_an_unknown_id_is_reported() {
         let set = set_of([Says::Nothing; 4], true);
         assert!(set.notes[0].ends_with("which no layer has."));
+    }
+
+    #[test]
+    fn a_waiver_counts_only_from_its_first_day() {
+        let mut shared = [layer("far", Says::LockedAndWaived)];
+        let mut project = Project::default();
+        project.file.id = Some("example".to_owned());
+        for (day, is_held) in [(TODAY, false), (date(2027, 1, 1), true)] {
+            shared[0].waivers[0].first_day = Some(day);
+            shared[0].waivers[0].last_day = date(2027, 2, 1);
+            let set = assemble(&shared, &project, TODAY);
+            assert_eq!(set.selected[0].is_held, is_held, "{day}");
+            let is_said = set.notes[0].ends_with("has not begun. Its first day is 2027-01-01.");
+            assert_eq!(is_said, is_held, "{:?}", set.notes);
+        }
+    }
+
+    #[test]
+    fn a_waiver_behind_a_farther_lock_is_reported() {
+        let says = [
+            Says::Locked,
+            Says::LockedAndWaived,
+            Says::Nothing,
+            Says::Nothing,
+        ];
+        let notes = set_of(says, false).notes;
+        let expected =
+            "The waiver of near for `git.no-force-push` is ignored. The lock of far holds.";
+        assert!(notes.iter().any(|one| one == expected), "{notes:?}");
     }
 }

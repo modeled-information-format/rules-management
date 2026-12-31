@@ -51,13 +51,21 @@ pub struct GitSettings {
 impl GitChoices {
     /// The switches, where `self` is from the command line and wins over `file`.
     /// Both are off if nobody turns them on.
-    #[must_use]
-    pub fn over(self, file: Self) -> GitSettings {
-        GitSettings {
-            trunk: self.trunk.or(file.trunk).unwrap_or(false),
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::TrunkOff`] if the command line names a trunk that
+    /// nothing would read.
+    pub fn over(self, file: Self) -> Result<GitSettings, EngineError> {
+        let trunk = self.trunk.or(file.trunk).unwrap_or(false);
+        if let Some(name) = self.trunk_ref.clone().filter(|_| !trunk) {
+            return Err(EngineError::TrunkOff { name });
+        }
+        Ok(GitSettings {
+            trunk,
             trailer: self.trailer.or(file.trailer).unwrap_or(false),
             trunk_ref: self.trunk_ref.or(file.trunk_ref),
-        }
+        })
     }
 }
 
@@ -134,17 +142,25 @@ impl ProjectFile {
     /// Reads the file, or gives each of its faults.
     pub fn parse(content: &[u8]) -> Result<Self, Vec<String>> {
         let one = |fault: String| vec![fault];
-        let table: toml::Table = parse(content).map_err(one)?;
-        let users: Vec<String> = ["layers", "git"]
+        let mut table: toml::Table = parse(content).map_err(one)?;
+        let mut faults: Vec<String> = ["layers", "git"]
             .iter()
-            .filter(|key| table.contains_key(**key))
+            .filter(|key| table.remove(**key).is_some())
             .map(|key| format!("'{key}': only the user's file or the command line can set it"))
             .collect();
-        if !users.is_empty() {
-            return Err(users);
-        }
-        let raw: RawProjectFile = parse(content).map_err(one)?;
-        let faults = raw.project.faults();
+        let raw = if faults.is_empty() {
+            parse(content)
+        } else {
+            RawProjectFile::deserialize(table).map_err(|fault| fault.message().to_owned())
+        };
+        let raw: RawProjectFile = match raw {
+            Ok(raw) => raw,
+            Err(fault) => {
+                faults.push(fault);
+                return Err(faults);
+            },
+        };
+        faults.extend(raw.project.faults());
         if !faults.is_empty() {
             return Err(faults);
         }
@@ -233,7 +249,7 @@ mod tests {
 
     #[test]
     fn both_switches_are_off_until_somebody_turns_them_on() {
-        let settings = GitChoices::default().over(GitChoices::default());
+        let settings = GitChoices::default().over(GitChoices::default()).unwrap();
         assert_eq!(settings, GitSettings::default());
         assert!(!settings.trunk && !settings.trailer);
     }
@@ -245,7 +261,7 @@ mod tests {
             trunk: Some(false),
             ..GitChoices::default()
         };
-        let settings = line.over(file.git);
+        let settings = line.over(file.git).unwrap();
         assert!(!settings.trunk);
         assert!(settings.trailer, "one switch works without the other");
     }
@@ -273,5 +289,25 @@ mod tests {
                     technologies = [\"Axum\"]\nforms = [\"backend\"]\n[project.other]\nAud = []\n";
         let found = ProjectFile::parse(text.as_bytes()).unwrap_err();
         assert_eq!(found.len(), 7, "{found:?}");
+    }
+
+    #[test]
+    fn every_fault_is_named_at_once() {
+        let found = faults("[git]\n[project]\nlanguages = [\"rust\", \"golang\"]\n");
+        for expected in ["'git'", "'rust'", "'golang'"] {
+            assert!(found.contains(expected), "{found}");
+        }
+        assert!(faults("layers = []\n[projects]\n").contains("projects"));
+    }
+
+    #[test]
+    fn a_named_trunk_needs_trunk_reading() {
+        let named = GitChoices {
+            trunk_ref: Some("origin/develop".to_owned()),
+            ..GitChoices::default()
+        };
+        assert!(named.clone().over(GitChoices::default()).is_err());
+        // The user's file may name one for the times when the switch is on.
+        assert!(GitChoices::default().over(named).is_ok());
     }
 }

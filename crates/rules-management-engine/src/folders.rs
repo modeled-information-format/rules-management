@@ -50,11 +50,14 @@ impl Folders {
         Ok(data.join(TOOL).join("rules"))
     }
 
-    /// Whether `folder` can be a project. The home folder cannot, because its
-    /// `.config` holds the user's own file.
+    /// Whether `folder` can be a project. The home folder cannot, and neither can
+    /// another folder whose `.config` holds the user's own file.
     #[must_use]
     pub fn is_project(&self, folder: &Path) -> bool {
-        !self.home.as_deref().is_some_and(|home| same(folder, home))
+        let is_home = self.home.as_deref().is_some_and(|home| same(folder, home));
+        let own = self.config.as_ref().map(|config| config.join(TOOL));
+        let in_folder = folder.join(".config").join(TOOL);
+        !is_home && !own.is_some_and(|own| same(&in_folder, &own))
     }
 
     /// The project that `folder` is in: the nearest folder upward, below the home
@@ -115,5 +118,16 @@ mod tests {
         assert_eq!(found.project_of(Path::new("/home/ana")), None);
         let below = PathBuf::from("/home/ana/work");
         assert_eq!(found.project_of(&below), Some(below));
+    }
+
+    #[test]
+    fn a_folder_with_the_users_own_file_is_no_project() {
+        let found = folders(&[
+            ("HOME", "/home/ana"),
+            ("XDG_CONFIG_HOME", "/data/ana/.config"),
+        ]);
+        assert!(!found.is_project(Path::new("/data/ana")));
+        let notes = PathBuf::from("/data/ana/notes");
+        assert_eq!(found.project_of(&notes), Some(notes));
     }
 }
