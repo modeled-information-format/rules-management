@@ -254,8 +254,10 @@ Each part is a pointer, and not only a checksum, so the rules can be read again:
 
 - A trailer is part of the commit, so every push and clone carries it. It survived an amend in the test.
 - A commit of the trunk stays valid after a squash merge. After `git merge --squash` with the default message, the text of the trailer was
-  there, but Git no longer read it as a trailer. A squash also makes `this` point to the squashed commit. The squash merge of GitHub was
-  not tested.
+  there, but Git no longer read it as a trailer. A squash also makes `this` point to the squashed commit.
+- GitHub's squash merge was tested on 2026-12-31, with eight pull requests in a private repository. With the default settings the text stays, but Git
+  reads none of it as a trailer, because GitHub puts `Co-authored-by` lines in a paragraph below it. If the settings use the description or
+  only the title of the pull request, the text is lost. A rebase merge keeps the trailer.
 - The hook is `commit-msg`, because Git runs it after the message is edited. Git does not run it for `--no-verify`, for a revert without an
   edit, or for a squash in an interactive rebase. (Tested on 2026-12-31 with Git 2.56.1)
 - Nothing proves that a set put together again is the one that was served. The version of the program is not recorded.

@@ -98,7 +98,7 @@ Waits for the mounts of the template's `content-oci`, and for its way to read a 
 ## Phase 6, optional: A record for each commit
 
 - [x] 6.1 The command `record`, behind its switch. Tests: each value of `project@`, and no name or text of a personal rule (9.1 to 9.7)
-- [ ] 6.2 Test the trailer through GitHub's squash merge, and write a how-to page for the Git hook that says what the test found
+- [x] 6.2 Test the trailer through GitHub's squash merge, and write a how-to page for the Git hook that says what the test found
 
 **Gate:** `just gate` passes. In a test repository, after the project's rules have changed, the older ones can be read again from the trailer of an older commit, and with the
 switch off no message changes.

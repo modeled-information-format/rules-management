@@ -74,7 +74,16 @@ Do this when you want to find out later which rules an assistant had for a commi
    AI-Rules: project@this
    ```
 
-6. To read the rules of an old commit again, list its files. For `project@this`, use the ID of the commit that has the trailer. For
+6. For a commit that GitHub made with a squash merge, search the text instead:
+
+   ```sh
+   git log -1 --format=%B 1a2b3c4 | grep '^AI-Rules:' | sort -u
+   ```
+
+   If it prints nothing, the repository's settings left the text out. See
+   [the trailer after a merge on GitHub](../reference/command-line.md#after-a-merge-on-github).
+
+7. To read the rules of an old commit again, list its files. For `project@this`, use the ID of the commit that has the trailer. For
    `project@` and an ID, use that ID:
 
    ```sh

@@ -81,6 +81,21 @@ Commits for which Git 2.56.1 did not run a `commit-msg` hook in a test, so they 
 | `git revert --no-edit` | No trailer |
 | `git rebase -i` with `squash` | The trailers of the squashed commits stay in the text. Git reads the last one |
 
+### After a merge on GitHub
+
+Tested on 2026-12-31 with `gh pr merge` in a private repository. "Read" means that `%(trailers)` of `git log` finds the trailer.
+
+| Merge | Default message in the repository's settings | Text in the commit | Read |
+|---|---|---|---|
+| Squash, one commit | Commit messages, which is GitHub's default | One line | No |
+| Squash, several commits | The same | One line for each commit | No |
+| Squash | Pull request title and description | None | No |
+| Squash | Pull request title | None | No |
+| Rebase | Any | As before the merge | Yes |
+
+In each squash merge of the test, GitHub added a paragraph with `Co-authored-by` lines at the end, and Git reads only the last paragraph. In a
+squashed commit, `this` means that commit.
+
 ## Environment variables
 
 | Name | Type | Default | Description |
