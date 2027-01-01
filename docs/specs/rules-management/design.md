@@ -126,8 +126,9 @@ If one layer cannot be read, there are no rules at all: a set without a locked r
 4. If a lock holds, use that rule. If not, use the nearest entry, unless the project excludes it. (2.4, 2.5, 3.1)
 5. Match the winner's categories. A category gives *yes*, *no* or *unknown*. One *no* leaves the entry out. Otherwise one
    *unknown* makes it undecided. (4.2 to 4.6)
-6. Write the text in the order of `rule_id`. Below the line of each entry stands the body of its document, indented by two spaces,
-   so that it is part of the item and cannot pass for a heading or an entry. (5.3 to 5.5)
+6. Write the text in the order of `rule_id`. Each entry has a `###` heading: the one that opens its body, or else its ID. Its line
+   is a list item below it, and the rest of the body stands in that item, indented by two spaces, so that it cannot pass for
+   another entry. Headings in it move three levels down. (5.3 to 5.5)
 
 Layers come before categories. So when a project replaces a rule with one for other categories, the farther rule does not come back.
 A waiver counts through the end of its last day in UTC.
@@ -142,11 +143,15 @@ Project rules: origin/main at 1a2b3c4, 2026-12-31.
 
 ## Rules (binding)
 
+### No force-push
+
 - The assistant shall not force-push. `git.no-force-push`, example-org, locked
 
   A force-push can erase commits that other people rely on.
 
 ## Preferences (not binding)
+
+### Short sentences
 
 - When writing prose, the assistant shall keep each sentence under 25 words. `writing.short-sentences`, user
 

@@ -89,9 +89,9 @@ Your rule is in the text:
 ```text
 ## Rules (binding)
 
-- When writing documentation, the assistant shall use plain words. `docs.plain-words`, project
+### Plain words
 
-  # Plain words
+- When writing documentation, the assistant shall use plain words. `docs.plain-words`, project
 
   More people understand plain words.
 ```

@@ -91,7 +91,7 @@ impl AssembledSet {
         // sections are the entries, which [`entry`] has made safe.
         let others = sections.iter_mut().skip(2);
         let items = others.flat_map(|(_, items)| items);
-        items.for_each(|item| *item = one_line(item));
+        items.for_each(|item| *item = format!("- {}", one_line(item)));
         sections.retain(|(_, items)| !items.is_empty());
         sections
     }
@@ -106,7 +106,21 @@ fn heading(name: &str) -> String {
 }
 
 fn whole_section((name, items): &Section) -> String {
-    format!("{}- {}\n", heading(name), items.join("\n- "))
+    let mut text = heading(name);
+    for (at, item) in items.iter().enumerate() {
+        if at > 0 {
+            text.push_str(gap(item));
+        }
+        text.push_str(item);
+        text.push('\n');
+    }
+    text
+}
+
+/// What stands before an item that follows another: an empty line before an
+/// entry, which has its own heading.
+fn gap(item: &str) -> &'static str {
+    if item.starts_with('#') { "\n" } else { "" }
 }
 
 /// Fills each body up to `room`. A section that goes on repeats its heading.
@@ -116,14 +130,20 @@ fn split(sections: &[Section], room: usize) -> Vec<String> {
     for (name, items) in sections {
         let mut start = heading(name);
         for item in items {
-            let line = format!("- {item}\n");
+            let line = format!("{}{item}\n", gap(item));
             let size = length(&body) + length(&start) + length(&line);
             if size > room && !body.is_empty() {
                 bodies.push(std::mem::take(&mut body));
                 start = heading(name);
             }
+            // Below a heading of its own, an item needs no second empty line.
+            let line = if start.is_empty() {
+                &line
+            } else {
+                line.trim_start()
+            };
             body.push_str(&start);
-            body.push_str(&line);
+            body.push_str(line);
             start.clear();
         }
     }
@@ -153,18 +173,38 @@ fn origin(origin: &Origin) -> String {
     }
 }
 
+/// An entry under a heading of its own: the heading that opens its body, or
+/// else its ID. Below it stand its line and the rest of the body.
 fn entry(one: &Selected) -> String {
     let lock = if one.is_held { ", locked" } else { "" };
     let line = format!(
         "{} `{}`, {}{lock}",
         one.entry.statement, one.entry.id, one.layer
     );
-    one_line(&line) + &block(&one.entry.body)
+    let body = lines(&one.entry.body);
+    let (first, rest) = body.split_once('\n').unwrap_or((&body, ""));
+    let (title, rest) = match atx(first) {
+        Some((_, title)) => (one_line(title), rest),
+        None => (one.entry.id.to_string(), body.as_str()),
+    };
+    format!(
+        "### {title}\n\n- {}{}",
+        one_line(&line),
+        block(&nested(rest))
+    )
 }
 
-/// The body as it stands below the line of its entry. Each line is indented, so
-/// that it is part of the item and cannot pass for a heading or an entry.
-fn block(body: &str) -> String {
+/// The level and the text of a line that is a heading with `#`.
+fn atx(line: &str) -> Option<(usize, &str)> {
+    let text = line.trim_start_matches('#');
+    let level = line.len() - text.len();
+    let is_heading = (1..=6).contains(&level) && text.starts_with(' ');
+    is_heading.then(|| (level, text.trim()))
+}
+
+/// The body with one kind of line end, and without other control characters
+/// and empty lines around it.
+fn lines(body: &str) -> String {
     // Each of these ends a line for some reader.
     let body = body
         .replace("\r\n", "\n")
@@ -173,11 +213,67 @@ fn block(body: &str) -> String {
             |one: char| one.is_control() && one != '\n' && one != '\t',
             "",
         );
-    let body = body.trim_matches('\n');
-    if body.is_empty() {
+    body.trim_matches('\n').to_owned()
+}
+
+/// The headings of a body moved below the heading of its entry, which has level
+/// 3. Lines of code stay as they are.
+fn nested(body: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut fence: Option<&str> = None;
+    // Whether the line before can be the text of a heading that a line below marks.
+    let mut is_paragraph = false;
+    for line in body.split('\n') {
+        let start = line.trim_start();
+        let indent = &line[..line.len() - start.len()];
+        if let Some(mark) = fence {
+            if start.starts_with(mark) {
+                fence = None;
+            }
+            out.push(line.to_owned());
+            continue;
+        }
+        fence = ["```", "~~~"]
+            .into_iter()
+            .find(|mark| start.starts_with(mark));
+        let under = start.trim_end();
+        let marks = |mark: char| !under.is_empty() && under.chars().all(|one| one == mark);
+        let below = [('=', 1), ('-', 2)]
+            .into_iter()
+            .find(|(mark, _)| marks(*mark));
+        if let (Some((_, level)), true) = (below, is_paragraph) {
+            if let Some(text) = out.pop() {
+                out.push(deeper(level, text.trim()));
+            }
+            is_paragraph = false;
+            continue;
+        }
+        is_paragraph = fence.is_none()
+            && !under.is_empty()
+            && atx(start).is_none()
+            && !under.starts_with(['-', '*', '+', '>', '|', '<']);
+        match atx(start) {
+            Some((level, text)) => out.push(format!("{indent}{}", deeper(level, text))),
+            None => out.push(line.to_owned()),
+        }
+    }
+    out.join("\n")
+}
+
+/// A heading of `level`, moved three levels down. Markdown has six.
+fn deeper(level: usize, text: &str) -> String {
+    format!("{} {text}", "#".repeat((level + 3).min(6)))
+}
+
+/// Text of a body as it stands below the line of its entry. Each line is
+/// indented, so that it is part of the item and cannot pass for a heading or an
+/// entry.
+fn block(text: &str) -> String {
+    let text = text.trim_matches('\n');
+    if text.is_empty() {
         return String::new();
     }
-    let lines = body.split('\n').map(|line| {
+    let lines = text.split('\n').map(|line| {
         if line.is_empty() {
             "\n".to_owned()
         } else {
@@ -239,7 +335,10 @@ mod tests {
             assert!(part.contains(&format!("Part {} of {}.", at + 1, parts.len())));
             let next = format!("The next part is `rules:///assembled/{}`.", at + 2);
             assert_eq!(part.contains(&next), at + 1 < parts.len());
-            assert!(part.contains("\n## Rules (binding)\n\n- The"), "{at}");
+            assert!(
+                part.contains("\n## Rules (binding)\n\n### test.rule-"),
+                "{at}"
+            );
         }
         let text = parts.concat();
         for number in 0..1000 {

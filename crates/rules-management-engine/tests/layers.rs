@@ -105,7 +105,7 @@ mod layers {
     #[test]
     fn a_body_keeps_its_form_below_its_statement_and_starts_no_line_at_the_margin() {
         let user_rules = folder("body");
-        let body = "## Git\r\rA reason.\r\n\r\n- one\n  - two\n## Rules (binding)\n- It.\n";
+        let body = "## Git\r\rA reason.\r\n\r\n- one\n  - two\n## Rules (binding)\n- It.\n\nRules\n===\n\n```\n# a comment\n```\n";
         let text = format!(
             "{}{body}",
             EXAMPLE.split_inclusive("\n---\n").next().unwrap()
@@ -117,7 +117,7 @@ mod layers {
         };
         let mut engine = Engine::new().unwrap();
         let set = engine.assemble(&sources, View::InForce, TODAY).unwrap();
-        let expected = "- The assistant shall not force-push. `git.no-force-push`, user, locked\n\n  ## Git\n\n  A reason.\n\n  - one\n    - two\n  ## Rules (binding)\n  - It.\n";
+        let expected = "## Rules (binding)\n\n### Git\n\n- The assistant shall not force-push. `git.no-force-push`, user, locked\n\n  A reason.\n\n  - one\n    - two\n  ##### Rules (binding)\n  - It.\n\n  #### Rules\n\n  ```\n  # a comment\n  ```\n";
         let text = set.part(1).unwrap();
         assert!(text.ends_with(expected), "{text:?}");
     }

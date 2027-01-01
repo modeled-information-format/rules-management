@@ -174,14 +174,12 @@ mod commands {
         assert_eq!(
             text,
             "# Rules for this project\n\nSet: 1 rule, 1 preference, 0 undecided. Part 1 of 1.\n\n\
-             ## Rules (binding)\n\n- When writing Rust code outside tests, the assistant shall \
-             handle each error without unwrap. `rust.no-unwrap`, project\n\n\
-             \x20 # No unwrap in Rust services\n\n\
-             \x20 A panic ends the request, and in some builds the whole service.\n\n\
-             ## Preferences (not binding)\n\n- When writing prose, the assistant shall keep each \
-             sentence under 25 words. `writing.short-sentences`, user\n\n\
-             \x20 # Short sentences\n\n\
-             \x20 Short sentences are easier to read.\n"
+             ## Rules (binding)\n\n### No unwrap in Rust services\n\n- When writing Rust code outside \
+             tests, the assistant shall handle each error without unwrap. `rust.no-unwrap`, \
+             project\n\n\x20 A panic ends the request, and in some builds the whole service.\n\n\
+             ## Preferences (not binding)\n\n### Short sentences\n\n- When writing prose, the \
+             assistant shall keep each sentence under 25 words. `writing.short-sentences`, \
+             user\n\n\x20 Short sentences are easier to read.\n"
         );
         let json = shown(&place.run(&["show", "--format", "json"]));
         let json: serde_json::Value = serde_json::from_str(&json).unwrap();
