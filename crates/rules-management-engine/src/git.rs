@@ -272,6 +272,17 @@ pub fn read_index(root: &Path, index: Option<&Path>) -> Result<Option<ProjectFil
     Ok(read_files(&git, &lines.join("\0"), false)?.ok())
 }
 
+/// The commit that was made last, and the values of its trailers with this name.
+pub fn last_commit(folder: &Path, key: &str) -> Result<(String, Vec<String>), EngineError> {
+    let git = Git { folder };
+    let format = format!("--format=%H%n%(trailers:key={key},valueonly)");
+    // A setting can ask for signatures, which would start another program.
+    let text = git.text(&["log", "-1", "--no-show-signature", &format])?;
+    let mut lines = text.lines().map(ToOwned::to_owned);
+    let id = lines.next().unwrap_or_default();
+    Ok((id, lines.filter(|line| !line.is_empty()).collect()))
+}
+
 /// What the settings say about messages.
 pub struct MessageSettings {
     /// What starts a comment, or `auto`.

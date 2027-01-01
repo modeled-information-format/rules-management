@@ -1,0 +1,30 @@
+//! This project's server: its name, and what it adds to the server of the template.
+
+mod place;
+
+use mcpref_server::App;
+
+pub use place::PlaceArgs;
+
+/// The namespace: a domain that you control, in reverse.
+const NAMESPACE: &str = "io.github.modeled-information-format";
+
+/// The name that clients see.
+const NAME: &str = "rules-management";
+
+/// What the server does, in at most 100 characters.
+const DESCRIPTION: &str =
+    "Rules and preferences for AI assistants, one assembled set for each project";
+
+/// What this project adds to the server, one entry for each crate of its own.
+const OWN: &[fn(App) -> App] = &[
+    |app| app.feature(&place::Rules),
+    #[cfg(feature = "tools")]
+    |app| app.tools(rules_management_custom::register),
+];
+
+/// The server, with this project's name and everything that it adds.
+pub fn app() -> App {
+    let app = App::new(NAMESPACE, NAME, DESCRIPTION, env!("CARGO_PKG_VERSION"));
+    OWN.iter().fold(app, |app, add| add(app))
+}

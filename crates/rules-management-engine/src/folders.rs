@@ -13,11 +13,12 @@ pub struct Folders {
     home: Option<PathBuf>,
     config: Option<PathBuf>,
     data: Option<PathBuf>,
+    state: Option<PathBuf>,
 }
 
 impl Folders {
-    /// Reads `HOME`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` through `variable`. One
-    /// that is empty or relative is ignored.
+    /// Reads `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` through
+    /// `variable`. One that is empty or relative is ignored.
     pub fn new(variable: impl Fn(&str) -> Option<OsString>) -> Self {
         let folder = |name: &str| {
             let path = PathBuf::from(variable(name)?);
@@ -28,6 +29,7 @@ impl Folders {
         Self {
             config: folder("XDG_CONFIG_HOME").or_else(|| in_home(".config")),
             data: folder("XDG_DATA_HOME").or_else(|| in_home(".local/share")),
+            state: folder("XDG_STATE_HOME").or_else(|| in_home(".local/state")),
             home,
         }
     }
@@ -48,6 +50,17 @@ impl Folders {
         let purpose = "the user's rules";
         let data = self.data.as_ref().ok_or(EngineError::NoHome { purpose })?;
         Ok(data.join(TOOL).join("rules"))
+    }
+
+    /// The log of the rules behind each trailer.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::NoHome`] if neither variable is set.
+    pub fn audit_log(&self) -> Result<PathBuf, EngineError> {
+        let purpose = "the audit log";
+        let state = self.state.as_ref().ok_or(EngineError::NoHome { purpose })?;
+        Ok(state.join(TOOL).join("audit.jsonl"))
     }
 
     /// Whether `folder` can be a project. The home folder cannot, and neither can
@@ -101,6 +114,8 @@ mod tests {
         assert_eq!(found.user_file(), Some(file));
         let rules = PathBuf::from("/home/ana/.local/share/rules-management/rules");
         assert_eq!(found.user_rules().unwrap(), rules);
+        let log = PathBuf::from("/home/ana/.local/state/rules-management/audit.jsonl");
+        assert_eq!(found.audit_log().unwrap(), log);
     }
 
     #[test]

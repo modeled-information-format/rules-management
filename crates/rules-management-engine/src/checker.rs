@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use crate::document::{Document, EntryFields, EntryKind, WaiverFields};
 use crate::error::EngineError;
+use crate::record::of_document;
 use crate::scale::RiskScale;
 
 const ONTOLOGY_ID: &str = "ai-rules";
@@ -53,7 +54,10 @@ impl Checker {
         let record = mif_frontmatter::md_to_jsonld(&frontmatter, &body)
             .map_err(|fault| one(fault.to_string()))?;
         let mut faults = self.faults(&record);
-        let document = document(&record);
+        let mut document = document(&record);
+        if let Ok(Document::Entry(entry) | Document::Unused(entry, _)) = &mut document {
+            entry.digest = of_document(content);
+        }
         if faults.is_empty() {
             return document.map_err(|unfit| match unfit {
                 Unfit::Form(fault) => one(fault),

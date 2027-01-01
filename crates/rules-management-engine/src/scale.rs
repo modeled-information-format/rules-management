@@ -41,6 +41,12 @@ impl RiskScale {
     }
 }
 
+/// The risk scale of the first layer that has one.
+pub fn of<'a>(shared: &'a [Layer], project: &'a Project) -> Option<&'a RiskScale> {
+    let mut layers = shared.iter().chain([&project.layer]);
+    layers.find_map(|layer| layer.scales.first().map(|(_, scale)| scale))
+}
+
 /// The faults that show only when all layers are seen together: scales that
 /// differ, and tiers that no scale has.
 pub fn faults(shared: &[Layer], project: &Project) -> Vec<Fault> {

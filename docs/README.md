@@ -8,11 +8,21 @@
 | [Design](specs/rules-management/design.md) | How it does it, and the decision log |
 | [Tasks](specs/rules-management/tasks.md) | The phases and their gates |
 
+## Tutorial
+
+| Page | Holds |
+|---|---|
+| [Your first rule](tutorials/first-rule.md) | A rule, a project, and the text that an assistant gets |
+
 ## How-to guides
 
 | Page | Holds |
 |---|---|
-| [Record the rules in each commit](how-to/record-rules-in-commits.md) | The trailer and its Git hook |
+| [Connect Claude Code](how-to/connect-claude-code.md) | The server and the session start hook |
+| [Lock a rule](how-to/lock-a-rule.md) | A rule that no nearer layer can change |
+| [Waive a locked rule](how-to/waive-a-locked-rule.md) | An exception for one project, with a last day |
+| [Record the rules in each commit](how-to/record-rules-in-commits.md) | The trailer, its Git hooks, and the log of the rules behind it |
+| [Take an update from the template](how-to/update-from-the-template.md) | Newer crates of the template |
 
 ## Reference
 
@@ -20,6 +30,11 @@
 |---|---|
 | [Command line](reference/command-line.md) | Commands, options, files and exit codes |
 | [Errors](reference/errors.md) | Every type of problem |
+| [MCP server](reference/mcp-server.md) | The resource, the tools, and the options of the server |
+| [Project file](reference/project-file.md) | What a project says about itself |
+| [Audit log of the trailer](reference/rules-audit-log.md) | Which rules are behind the digest in a commit |
+| [Logs](reference/logs.md) | The log and the audit log of the server |
+| [Names of the template](reference/template-names.md) | Where the name `mcpref` stays |
 
 ## Decisions
 

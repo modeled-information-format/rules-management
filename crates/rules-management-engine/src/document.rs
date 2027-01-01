@@ -82,6 +82,8 @@ pub struct Entry {
     pub locked: bool,
     /// The projects it is for.
     pub applies_to: Categories,
+    /// The SHA-256 of its document.
+    pub digest: String,
 }
 
 /// An exception to a locked rule.
@@ -110,8 +112,8 @@ pub enum Document {
     Waiver(Waiver),
     /// A risk scale.
     Scale(RiskScale),
-    /// An entry that is not active.
-    Unused,
+    /// An entry that is not active, with its status.
+    Unused(Entry, String),
 }
 
 #[derive(Deserialize, Default)]
@@ -183,16 +185,18 @@ impl EntryFields {
         if !faults.is_empty() {
             return Err(faults);
         }
-        if self.status.is_some_and(|status| status != "active") {
-            return Ok(Document::Unused);
-        }
-        Ok(Document::Entry(Entry {
+        let entry = Entry {
             id: self.rule_id,
             kind,
             statement: self.statement,
             locked: self.locked,
             applies_to: self.applies_to.into(),
-        }))
+            digest: String::new(),
+        };
+        Ok(match self.status.filter(|status| status != "active") {
+            Some(status) => Document::Unused(entry, status),
+            None => Document::Entry(entry),
+        })
     }
 }
 

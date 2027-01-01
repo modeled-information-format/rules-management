@@ -77,6 +77,17 @@ pub fn fit(asked: &Categories, project: &Categories) -> Fit {
     }
 }
 
+/// The categories that rule an entry out: the project has set them, and no value
+/// is shared.
+pub fn mismatches(asked: &Categories, project: &Categories) -> Vec<Category> {
+    let differs = |(category, values): &(&Category, &BTreeSet<String>)| {
+        let own = project.get(category);
+        own.is_some_and(|own| own.is_disjoint(values))
+    };
+    let ruled_out = asked.iter().filter(differs);
+    ruled_out.map(|(category, _)| category.clone()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

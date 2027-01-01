@@ -206,7 +206,7 @@ Everything that uses Git has a switch, and each one is off by default. (2.11 to 
 | Switch | On the command line | In the user's file, under `[git]` | When it is off |
 |---|---|---|---|
 | Trunk reading | `--git-trunk`, `--no-git-trunk` | `trunk = true` | The files in the working folder decide |
-| Trailer | `--git-trailer`, `--no-git-trailer` | `trailer = true` | `record` changes nothing |
+| Trailer, and its audit log | `--git-trailer`, `--no-git-trailer` | `trailer = true` | `record` and `record-commit` change nothing |
 
 `--git-trunk-ref REF`, or `trunk_ref` under `[git]`, names another trunk than `origin/HEAD`. (2.7)
 
@@ -236,16 +236,20 @@ Tested on 2026-12-31 with Git 2.56.1, in throwaway repositories:
 
 ## A record for each commit
 
-With the trailer switched on, the command `record` adds one to the commit message. A Git hook that the user installs can run it. (9.1 to 9.7)
+With the trailer switched on, the command `record` adds one to the commit message, and a line to the audit log. After the commit, `record-commit`
+adds the ID of the commit to the log. Two Git hooks that the user installs can run them. (9.1 to 9.11)
 
 ```text
-AI-Rules: project@1a2b3c4… example-org@sha256:41ab… +personal
+AI-Rules: sha256:5f0c… project@1a2b3c4… example-org@sha256:41ab… +personal
 ```
 
-Each part is a pointer, and not only a checksum, so the rules can be read again:
+The digest covers every entry in force, so its length does not depend on how many there are. The audit log on the computer of the author lists
+them, and [its page](../../reference/rules-audit-log.md) says how the digest is computed. The other parts are pointers, so that the shared rules can be read again
+without the log:
 
 | Part | How to read the rules again |
 |---|---|
+| `sha256:<digest>` | The audit log of the author names each entry and the digest of its document. It does not hold the text |
 | `project@<commit>` | `git show <commit>:.config/rules-management/rules/<file>`. The same commit holds the project file with the categories |
 | `project@this` | The same, with the commit that has the trailer. A commit cannot hold its own ID |
 | `project@modified` | Not possible: the rules were not the ones in the commit |
@@ -269,6 +273,8 @@ Each part is a pointer, and not only a checksum, so the rules can be read again:
 |---|---|---|
 | `mif-ontology`, `mif-schema`, `mif-frontmatter` 0.22.0 | Reading and checking documents | Yes |
 | `toml_edit` | Writing the project file without losing comments (6.3) | Yes |
+| `sha2` | The digests (9.8) | No |
+| `getrandom` | The ID of a new document (6.5) | No |
 | A list of language names from GitHub Linguist 9.8.2, MIT | Checking languages (4.7) | Yes, as data |
 
 The owner approved these packages on 2026-12-31. Each one passes `cargo deny` before it is added.
@@ -340,3 +346,13 @@ tests that a held lock always wins. A real Claude Code session tests the hook an
 | D45 | An empty message or an unchanged template gets no trailer, because Git would then make a commit that was given up | Derived from 9.4 |
 | D46 | `record` ends with 0 when it cannot make the trailer | Derived from 9.4 |
 | D47 | A project outside the repository of the commit gets no trailer | Derived from 9.2: the ID would name a commit of another repository |
+| D48 | Tool results are short Markdown text. Programs use the command line with `--format json` | Owner, 2027-01-01 |
+| D49 | The trailer starts with one digest of all entries in force, and keeps the pointers of D30. This replaces "There is no digest of the set" in D30 | Owner, 2027-01-01 |
+| D50 | The audit log records which rules are behind the digest when a trailer is set, and not when a session reads the rules | Owner, 2027-01-01 |
+| D51 | A second hook, `post-commit`, records the ID of the commit | Owner, 2027-01-01 |
+| D52 | The digest is made from the digest of each document, its layer and its ID, and reads CRLF as LF | Derived from 9.8 and 9.9: anyone can compute it again from the log, and Git may change line ends |
+| D53 | The audit log of the trailer is `audit.jsonl` in the state folder, apart from the file of the server | Derived from 9.9: a Git hook runs without the server, and the folder needs no setting |
+| D54 | The log is written before the trailer, and without it there is no trailer | Derived from 9.9: no commit has a digest that the log does not know |
+| D55 | A change of the text below an entry, which the trailer did not see before, makes `project@modified` if it is not in the commit | Derived from D52: the commit does not have that document |
+| D56 | The command line moved into the program crate of the template, so that there is one program | Derived from 8.1 and 8.2 |
+| D57 | `rules_save_entry` shows the whole entry and asks for a yes or no, and `rules_configure_project` asks one form for all missing categories | Derived from 6.1, 6.5 and 6.7 |

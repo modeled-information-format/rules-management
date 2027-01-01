@@ -143,7 +143,7 @@ decision log. A *rule* is binding. A *preference* is not. An *entry* is either o
 *As an owner, I want to know which rules were in force for a commit, so that I can study whether they help.*
 
 - 9.1 WHERE the trailer is on, WHEN `record` runs while a commit is made, THE program SHALL add one trailer, `AI-Rules:`, to the
-  commit message, which points to the rules that were in force.
+  commit message, which identifies the rules that were in force and points to them.
 - 9.2 THE trailer SHALL name the project's rules as `project@` with one of these: the full ID of the trunk's commit, if they were read
   from the trunk; `this`, if they are the same as in the commit being made; `modified`, if they are not; `none`, if there are none.
 - 9.3 WHERE the trailer is off, WHEN `record` runs, THE program SHALL change nothing and end without an error.
@@ -151,7 +151,13 @@ decision log. A *rule* is binding. A *preference* is not. An *entry* is either o
 - 9.5 WHEN the message has the trailer already, THE program SHALL replace it and not add a second one.
 - 9.6 THE trailer SHALL name each organization layer with the digest of its artifact.
 - 9.7 WHEN the assembled set has an entry of the user layer, THE trailer SHALL have the mark `+personal`, and SHALL hold nothing else
-  about that layer.
+  about that layer than its part in the digest of 9.8.
+- 9.8 THE trailer SHALL start with one SHA-256 digest of all entries in force, from the organization, user and project layers.
+- 9.9 WHEN the trailer is set, THE program SHALL first add a record to the audit log with the digest, the trailer, and the ID, the layer and the
+  digest of the document of each entry in force. IF the record cannot be written, THEN THE program SHALL set no trailer.
+- 9.10 WHERE the trailer is on, WHEN `record-commit` runs after a commit with a digest in its trailer, THE program SHALL add a record with the full
+  ID of the commit and its trailer.
+- 9.11 THE audit log SHALL hold no statement and no other text of an entry.
 
 ## Out of scope for the first version
 

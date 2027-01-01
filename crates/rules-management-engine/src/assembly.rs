@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use jiff::civil::Date;
 
-use crate::categories::{Category, Fit, fit};
+use crate::categories::{Category, Fit, fit, mismatches};
 use crate::document::{Entry, RuleId, Waiver};
 use crate::layer::Layer;
 use crate::project::Project;
@@ -95,6 +95,72 @@ pub fn assemble(shared: &[Layer], project: &Project, today: Date) -> AssembledSe
     set
 }
 
+/// Whether an entry is in the set, and if not, why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Use {
+    /// It is in the set.
+    Used {
+        /// Whether its lock holds.
+        is_held: bool,
+    },
+    /// A farther layer locked the rule.
+    Locked {
+        /// The layer.
+        by: String,
+    },
+    /// A nearer layer has an entry with the same ID.
+    Replaced {
+        /// The layer.
+        by: String,
+    },
+    /// The project file excludes it.
+    Excluded,
+    /// These categories of the project do not match.
+    Unfit(Vec<Category>),
+    /// The project does not say enough about itself.
+    Undecided(Vec<Category>),
+    /// Its status is not `active`.
+    Inactive(String),
+}
+
+/// An entry of a layer, and what became of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Explained {
+    /// The entry.
+    pub entry: Entry,
+    /// Its layer.
+    pub layer: String,
+    /// Whether it is used.
+    pub used: Use,
+}
+
+/// Every entry of every layer, by ID and then with the nearest layer first.
+pub fn explain(shared: &[Layer], project: &Project, today: Date) -> Vec<Explained> {
+    let layers: Vec<&Layer> = shared.iter().chain([&project.layer]).collect();
+    let mut all = Vec::new();
+    for (at, layer) in layers.iter().enumerate().rev() {
+        let one = |entry: &Entry, used| Explained {
+            entry: entry.clone(),
+            layer: layer.name.clone(),
+            used,
+        };
+        all.extend(layer.entries.values().map(|entry| {
+            let about = OneId {
+                id: &entry.id,
+                layers: &layers,
+                project,
+                today,
+            };
+            one(entry, about.used(at, entry))
+        }));
+        let unused = layer.unused.iter();
+        all.extend(unused.map(|(entry, status)| one(entry, Use::Inactive(status.clone()))));
+    }
+    // The sort keeps the order of the layers.
+    all.sort_by(|one, other| one.entry.id.cmp(&other.entry.id));
+    all
+}
+
 /// Everything about one ID.
 struct OneId<'a> {
     id: &'a RuleId,
@@ -153,14 +219,42 @@ impl OneId<'_> {
         None
     }
 
+    /// The nearest layer with an entry.
+    fn nearest(&self) -> Option<usize> {
+        let mut nearest_first = (0..self.layers.len()).rev();
+        nearest_first.find(|at| self.entry(*at).is_some())
+    }
+
+    /// What becomes of the entry of one layer.
+    fn used(&self, at: usize, entry: &Entry) -> Use {
+        let lock = self.lock(&mut Vec::new());
+        if let Some(held) = lock.filter(|held| *held != at) {
+            let by = self.name(held).to_owned();
+            return Use::Locked { by };
+        }
+        if lock.is_none() && self.project.file.exclude.contains(self.id) {
+            return Use::Excluded;
+        }
+        let nearest = self.nearest().filter(|nearest| *nearest != at);
+        if let Some(nearest) = nearest.filter(|_| lock.is_none()) {
+            let by = self.name(nearest).to_owned();
+            return Use::Replaced { by };
+        }
+        let project = &self.project.file.categories;
+        match fit(&entry.applies_to, project) {
+            Fit::Yes => Use::Used {
+                is_held: lock.is_some(),
+            },
+            Fit::No => Use::Unfit(mismatches(&entry.applies_to, project)),
+            Fit::Unknown(missing) => Use::Undecided(missing),
+        }
+    }
+
     fn decide(&self, set: &mut AssembledSet) {
         let lock = self.lock(&mut set.notes);
         self.note_useless_waivers(lock, &mut set.notes);
         let is_excluded = self.project.file.exclude.contains(self.id);
-        let nearest = (0..self.layers.len())
-            .rev()
-            .find(|at| self.entry(*at).is_some());
-        let Some(at) = lock.or(nearest) else {
+        let Some(at) = lock.or_else(|| self.nearest()) else {
             if is_excluded {
                 let note = format!("The project excludes `{}`, which no layer has.", self.id);
                 set.notes.push(note);
@@ -290,6 +384,7 @@ mod tests {
             statement: format!("The assistant shall follow {name}."),
             locked: !matches!(says, Says::Entry),
             applies_to: BTreeMap::new(),
+            digest: String::new(),
         };
         let last_day = match says {
             Says::LockedAndExpired => date(2026, 12, 30),
@@ -317,6 +412,11 @@ mod tests {
     }
 
     fn set_of(says: [Says; 4], is_excluded: bool) -> AssembledSet {
+        let (shared, project) = parts_of(says, is_excluded);
+        assemble(&shared, &project, TODAY)
+    }
+
+    fn parts_of(says: [Says; 4], is_excluded: bool) -> (Vec<Layer>, Project) {
         let mut layers: Vec<Layer> = NAMES
             .iter()
             .zip(says)
@@ -331,7 +431,7 @@ mod tests {
             file,
             layer: layers.pop().unwrap(),
         };
-        assemble(&layers, &project, TODAY)
+        (layers, project)
     }
 
     /// Every set of four layers, with and without an exclusion.
@@ -392,6 +492,25 @@ mod tests {
             assert_eq!(said.count(), entries, "{says:?}");
             let excluded = notes.iter().any(|one| one.contains("has no effect"));
             assert_eq!(excluded, is_excluded, "{says:?}");
+        }
+    }
+
+    #[test]
+    fn what_is_explained_is_what_is_assembled() {
+        for (says, is_excluded) in every_case() {
+            let (shared, project) = parts_of(says, is_excluded);
+            let set = assemble(&shared, &project, TODAY);
+            let all = explain(&shared, &project, TODAY);
+            let has_entry = |one: &&Says| !matches!(one, Says::Nothing | Says::WaiverAlone);
+            assert_eq!(all.len(), says.iter().filter(has_entry).count());
+            let used = all.iter().filter_map(|one| match one.used {
+                Use::Used { is_held } => Some((one.layer.clone(), is_held)),
+                _ => None,
+            });
+            let selected = set.selected.iter();
+            let selected = selected.map(|one| (one.layer.clone(), one.is_held));
+            let (used, selected): (Vec<_>, Vec<_>) = (used.collect(), selected.collect());
+            assert_eq!(used, selected, "{says:?} {is_excluded}");
         }
     }
 

@@ -2,16 +2,9 @@
 
 use std::path::PathBuf;
 
-use clap::{Args as Group, Parser, Subcommand, ValueEnum};
-use rules_management_engine::GitChoices;
-
-/// Checks and shows the rules and preferences for AI assistants in a project.
-#[derive(Debug, Parser)]
-#[command(name = "rules-management", version)]
-pub struct Args {
-    #[command(subcommand)]
-    pub command: Command,
-}
+use clap::{Args as Group, Subcommand, ValueEnum};
+use rules_management::PlaceArgs;
+use rules_management_engine::{Choices, GitChoices};
 
 /// The form of the output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -51,9 +44,19 @@ pub enum Command {
     Record {
         #[command(flatten)]
         sources: SourceArgs,
+        #[command(flatten)]
+        log: LogArgs,
         /// The file with the message, which Git names to the hook.
         #[arg(value_name = "FILE")]
         message: PathBuf,
+    },
+    /// Write the ID of the last commit to the audit log, if the commit has the trailer. For a Git hook.
+    /// Does nothing unless the trailer is switched on.
+    RecordCommit {
+        #[command(flatten)]
+        sources: SourceArgs,
+        #[command(flatten)]
+        log: LogArgs,
     },
     /// Print the text for a session start. Reads no file.
     Hook {
@@ -63,29 +66,22 @@ pub enum Command {
     },
 }
 
+/// Where a record goes.
+#[derive(Debug, Group)]
+pub struct LogArgs {
+    /// The audit log, which says which rules are behind each trailer. Default: `audit.jsonl` in
+    /// `~/.local/state/rules-management`.
+    #[arg(long, value_name = "FILE")]
+    pub audit_file: Option<PathBuf>,
+}
+
 /// Where the rules come from.
 #[derive(Debug, Group)]
 pub struct SourceArgs {
-    /// The project's folder. Default: the nearest folder upward with a project file or a `.git`.
-    #[arg(long, value_name = "FOLDER")]
-    pub project: Option<PathBuf>,
     #[command(flatten)]
-    trunk: TrunkArgs,
+    place: PlaceArgs,
     #[command(flatten)]
     trailer: TrailerArgs,
-}
-
-#[derive(Debug, Group)]
-struct TrunkArgs {
-    /// Read the project's rules from the trunk. Off by default. Runs `git`, and never fetches.
-    #[arg(long, overrides_with = "no_git_trunk")]
-    git_trunk: bool,
-    /// Read the project's rules from the working folder, whatever the user's file says.
-    #[arg(long, overrides_with = "git_trunk")]
-    no_git_trunk: bool,
-    /// The trunk, such as origin/develop. Needs trunk reading. Default: the branch that origin/HEAD names.
-    #[arg(long, value_name = "REF")]
-    git_trunk_ref: Option<String>,
 }
 
 #[derive(Debug, Group)]
@@ -99,13 +95,16 @@ struct TrailerArgs {
 }
 
 impl SourceArgs {
-    /// The switches that were given.
-    pub fn git(&self) -> GitChoices {
-        let choice = |on: bool, off: bool| (on || off).then_some(on);
-        GitChoices {
-            trunk: choice(self.trunk.git_trunk, self.trunk.no_git_trunk),
-            trailer: choice(self.trailer.git_trailer, self.trailer.no_git_trailer),
-            trunk_ref: self.trunk.git_trunk_ref.clone(),
+    /// What was chosen.
+    pub fn choices(&self) -> Choices {
+        let (on, off) = (self.trailer.git_trailer, self.trailer.no_git_trailer);
+        let place = self.place.choices();
+        Choices {
+            git: GitChoices {
+                trailer: (on || off).then_some(on),
+                ..place.git
+            },
+            ..place
         }
     }
 }

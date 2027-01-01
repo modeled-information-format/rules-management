@@ -12,6 +12,7 @@ mod commands {
     const LOW: &str = "[project]\nlanguages = [\"Rust\"]\nforms = [\"standalone/backend\"]\n\
                        risk_tier = \"contained\"\n";
     const FILE: &str = ".config/rules-management/config.toml";
+    const LOG: &str = ".local/state/rules-management/audit.jsonl";
     const USER_RULES: &str = ".local/share/rules-management/rules";
     const RULES: &str = ".config/rules-management/rules";
 
@@ -53,7 +54,8 @@ mod commands {
             command.current_dir(folder).env("HOME", &self.home);
             command
                 .env_remove("XDG_CONFIG_HOME")
-                .env_remove("XDG_DATA_HOME");
+                .env_remove("XDG_DATA_HOME")
+                .env_remove("XDG_STATE_HOME");
             isolate(&mut command);
             command
         }
@@ -69,6 +71,15 @@ mod commands {
             let output = command.args(identity).args(arguments).output().unwrap();
             assert!(output.status.success(), "{arguments:?}: {}", err(&output));
             out(&output).trim().to_owned()
+        }
+
+        /// The lines of the audit log.
+        fn log(&self) -> Vec<serde_json::Value> {
+            let text = fs::read_to_string(self.home.join(LOG)).unwrap_or_default();
+            let lines = text.lines();
+            lines
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect()
         }
 
         /// Commits everything in the project.
@@ -98,6 +109,20 @@ mod commands {
             place.git(project, &["switch", "-qc", "lower"]);
             place
         }
+    }
+
+    /// The digest of the set in a trailer.
+    fn digest(value: &str) -> &str {
+        let digest = value.split(' ').next().unwrap();
+        let digits = digest.strip_prefix("sha256:").unwrap_or_default();
+        assert_eq!(digits.len(), 64, "{value}");
+        digest
+    }
+
+    /// The text with its one trailer, but without the digest in it.
+    fn without_digest(text: &str) -> String {
+        let value = text.split("AI-Rules: ").nth(1).unwrap_or(text);
+        text.replace(&format!("{} ", digest(value)), "")
     }
 
     fn isolate(command: &mut Command) {
@@ -420,18 +445,17 @@ mod commands {
     fn every_type_of_problem_has_a_section_on_the_page() {
         let source = include_str!("../../rules-management-engine/src/error.rs");
         let page = include_str!("../../../docs/reference/errors.md");
-        let mapping = source.split("let (slug").nth(1).unwrap();
-        let slugs: Vec<&str> = mapping
-            .split("=> (")
-            .skip(1)
-            .filter_map(|arm| arm.split('"').nth(1))
-            .collect();
+        let mapping = source.split("fn kind(").nth(1).unwrap();
+        let mapping = mapping.split("fn fix(").next().unwrap();
+        let arms = mapping.split("Self::").skip(1);
+        let slugs: Vec<&str> = arms.filter_map(|arm| arm.split('"').nth(1)).collect();
         let headings: Vec<&str> = page
             .lines()
             .filter_map(|line| line.strip_prefix("## "))
             .collect();
         assert_eq!(slugs.len(), source.matches("#[error(").count());
-        assert_eq!(slugs, headings);
+        // Those of the server come after them.
+        assert_eq!(slugs, headings[..slugs.len()]);
     }
 
     /// A user with so many preferences.
@@ -673,17 +697,33 @@ mod commands {
                 env!("CARGO_BIN_EXE_rules-management")
             ),
         );
-        let hook = place.project.join(".git/hooks/commit-msg");
+        place.write(
+            ".git/hooks/post-commit",
+            &format!(
+                "#!/bin/sh\n'{}' record-commit\n",
+                env!("CARGO_BIN_EXE_rules-management")
+            ),
+        );
         #[cfg(unix)]
-        fs::set_permissions(hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-        #[cfg(not(unix))]
-        drop(hook);
+        for name in ["commit-msg", "post-commit"] {
+            let hook = place.project.join(".git/hooks").join(name);
+            fs::set_permissions(hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        }
         place.user_file("[git]\ntrailer = true\n");
         place
     }
 
     /// Commits, and gives each value of the trailer as Git reads it.
     fn trailer(place: &Place, arguments: &[&str]) -> String {
+        let value = whole_trailer(place, arguments);
+        if value.is_empty() {
+            value
+        } else {
+            without_digest(&value)
+        }
+    }
+
+    fn whole_trailer(place: &Place, arguments: &[&str]) -> String {
         let commit = [&["commit", "-q", "--allow-empty"], arguments].concat();
         place.git(&place.project, &commit);
         let format = "--format=%(trailers:key=AI-Rules,valueonly)";
@@ -747,12 +787,10 @@ mod commands {
         let text = place.git(&place.project, &["log", "-1", "--format=%B"]);
         let expected = "fix: x\n\nA list:\n---\nmore\n\nfix: y\n\n\
                         Signed-off-by: Ana <ana@example.com>\nAI-Rules: project@this";
-        assert_eq!(text, expected);
+        assert_eq!(without_digest(&text), expected);
         assert_eq!(trailer(&place, &["--amend", "--no-edit"]), "project@this");
-        assert_eq!(
-            place.git(&place.project, &["log", "-1", "--format=%B"]),
-            expected
-        );
+        let text = place.git(&place.project, &["log", "-1", "--format=%B"]);
+        assert_eq!(without_digest(&text), expected);
     }
 
     #[test]
@@ -761,6 +799,98 @@ mod commands {
         let text = include_str!("../../../examples/rules/writing.short-sentences.md");
         write(&place.home.join(USER_RULES).join("mine.md"), text);
         assert_eq!(trailer(&place, &["-m", "one"]), "project@this +personal");
+    }
+
+    #[test]
+    fn the_audit_log_says_which_rules_are_behind_a_trailer() {
+        let place = with_hook("log");
+        let mine = include_str!("../../../examples/rules/writing.short-sentences.md");
+        let file = place.home.join(USER_RULES).join("mine.md");
+        write(&file, mine);
+        let value = whole_trailer(&place, &["-m", "one"]);
+        let id = place.git(&place.project, &["rev-parse", "HEAD"]);
+        let log = place.log();
+        assert_eq!(log.len(), 2, "{log:?}");
+        let (set, made) = (&log[0], &log[1]);
+        assert_eq!(set["record"], "trailer");
+        assert_eq!(made["record"], "commit");
+        assert_eq!(made["commit"], *id);
+        for line in &log {
+            assert_eq!(line["trailer"], *value);
+            assert_eq!(line["digest"], *digest(&value));
+        }
+        let rules = set["rules"].as_array().unwrap();
+        assert!(rules.iter().any(|one| one["layer"] == "user"), "{rules:?}");
+        // Anyone can compute the digest again from the log.
+        let lines = rules.iter().map(|one| {
+            let text = |key: &str| one[key].as_str().unwrap();
+            let digest = text("digest").strip_prefix("sha256:").unwrap();
+            format!("{digest}  {}/{}\n", text("layer"), text("id"))
+        });
+        place.write("lines", &lines.collect::<String>());
+        assert_eq!(digest(&value), sha256(&place, "lines"));
+
+        // Another wording is another digest, also of a personal rule, and the text stays out of the log.
+        write(&file, &mine.replace('\n', "\r\n"));
+        assert_eq!(whole_trailer(&place, &["-m", "line ends"]), value);
+        write(&file, &format!("{mine}\nA reason for Ana alone.\n"));
+        let other = whole_trailer(&place, &["-m", "two"]);
+        assert_ne!(digest(&other), digest(&value));
+        let text = fs::read_to_string(place.home.join(LOG)).unwrap();
+        assert!(!text.contains("for Ana alone"));
+    }
+
+    /// The digest of a file in the project, from a tool that is not this program.
+    fn sha256(place: &Place, file: &str) -> String {
+        let mut command = Command::new("shasum");
+        let output = command
+            .args(["-a", "256", file])
+            .current_dir(&place.project);
+        let output = out(&output.output().unwrap());
+        format!("sha256:{}", output.split(' ').next().unwrap())
+    }
+
+    #[test]
+    fn without_the_audit_log_there_is_no_trailer() {
+        let place = with_hook("no-log");
+        write(&place.home.join(".local/state"), "no folder");
+        assert_eq!(trailer(&place, &["-m", "one"]), "");
+        place.write("message", "one\n");
+        let output = place.run(&["record", "message"]);
+        assert_eq!(output.status.code(), Some(0));
+        let detail = problem(&output)["detail"].to_string();
+        assert!(detail.contains("audit log"), "{detail}");
+
+        // Another file can be named. A line that was cut off stays on its own.
+        let half = place.project.join("half.jsonl");
+        write(&half, "{\"at\":");
+        let output = place.run(&["record", "--audit-file", "half.jsonl", "message"]);
+        assert_eq!(shown(&output), "");
+        let text = fs::read_to_string(half).unwrap();
+        assert!(
+            text.starts_with("{\"at\":\n{\"record\":\"trailer\""),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_commit_without_the_trailer_is_not_logged() {
+        let place = with_hook("not-logged");
+        place.git(
+            &place.project,
+            &[
+                "commit",
+                "-q",
+                "--allow-empty",
+                "--no-verify",
+                "-m",
+                "AI-Rules: project@old",
+            ],
+        );
+        place.user_file("");
+        assert_eq!(trailer(&place, &["-m", "off"]), "");
+        assert_eq!(shown(&place.run(&["record-commit"])), "");
+        assert!(place.log().is_empty());
     }
 
     #[test]
@@ -847,7 +977,10 @@ mod commands {
         place.write("message", &format!("One\n{changes}"));
         assert_eq!(shown(&place.run(&["record", "message"])), "");
         let found = fs::read_to_string(project.join("message")).unwrap();
-        assert_eq!(found, format!("One\n\nAI-Rules: project@this\n{changes}"));
+        assert_eq!(
+            without_digest(&found),
+            format!("One\n\nAI-Rules: project@this\n{changes}")
+        );
     }
 
     #[test]
@@ -884,7 +1017,10 @@ mod commands {
         );
         let format = "--format=%(trailers:key=AI-Rules,valueonly)";
         place.git(&tree, &["commit", "-q", "--allow-empty", "-m", "one"]);
-        assert_eq!(place.git(&tree, &["log", "-1", format]), "project@this");
+        assert_eq!(
+            without_digest(&place.git(&tree, &["log", "-1", format])),
+            "project@this"
+        );
 
         // The project is one folder of the repository.
         place.git(&place.project, &["mv", ".config", "inner"]);
@@ -900,7 +1036,7 @@ mod commands {
         let output = command.args(arguments).output().unwrap();
         assert_eq!(shown(&output), "");
         let text = fs::read_to_string(place.project.join("message")).unwrap();
-        assert_eq!(text, "one\n\nAI-Rules: project@this\n");
+        assert_eq!(without_digest(&text), "one\n\nAI-Rules: project@this\n");
     }
 
     #[test]
@@ -912,14 +1048,17 @@ mod commands {
             "project@this"
         );
         let text = place.git(&place.project, &["log", "-1", "--format=%B"]);
-        assert_eq!(text, "fix\n\nWhy.\n#123\n\nAI-Rules: project@this");
+        assert_eq!(
+            without_digest(&text),
+            "fix\n\nWhy.\n#123\n\nAI-Rules: project@this"
+        );
         place.git(&place.project, &["config", "commit.cleanup", "whitespace"]);
         place.write("editor", "#!/bin/sh\necho '#4 fix' > \"$1\"\n");
         let editor = ["-c", "core.editor=sh editor"];
         let commit = ["commit", "-q", "--allow-empty"];
         place.git(&place.project, &[&editor[..], &commit].concat());
         let text = place.git(&place.project, &["log", "-1", "--format=%B"]);
-        assert_eq!(text, "#4 fix\n\nAI-Rules: project@this");
+        assert_eq!(without_digest(&text), "#4 fix\n\nAI-Rules: project@this");
     }
 
     /// Commits with an editor that changes nothing, and gives whether Git made it.
@@ -1002,7 +1141,11 @@ mod commands {
             let found = place.git(&place.project, &["log", "-1", trailers]);
             let text = place.git(&place.project, &["log", "-1", "--format=%B"]);
             assert!(text.starts_with(message), "{cleanup} {editor}: {text}");
-            assert_eq!(found, "project@this", "{cleanup} {editor}: {text}");
+            assert_eq!(
+                without_digest(&found),
+                "project@this",
+                "{cleanup} {editor}: {text}"
+            );
         }
         place.git(&place.project, &["config", "commit.cleanup", "strip"]);
         let nothing = ["commit", "--allow-empty", "-m", "#123 fix"];
@@ -1013,7 +1156,10 @@ mod commands {
         let own = quote.replace('>', "#").replace("#8", ">8");
         assert_eq!(trailer(&place, &["-m", &own]), "project@this");
         let text = place.git(&place.project, &["log", "-1", "--format=%B"]);
-        assert_eq!(text, own.replacen('\n', "\n\nAI-Rules: project@this\n", 1));
+        assert_eq!(
+            without_digest(&text),
+            own.replacen('\n', "\n\nAI-Rules: project@this\n", 1)
+        );
     }
 
     #[test]
@@ -1029,7 +1175,7 @@ mod commands {
             assert!(is_made(&place, &commit, "true"));
             let text = place.git(&place.project, &["log", "-1", "--format=%B"]);
             assert_eq!(
-                text,
+                without_digest(&text),
                 format!("{quote}\n\nAI-Rules: project@this"),
                 "{cleanup}"
             );

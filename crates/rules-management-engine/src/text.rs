@@ -182,6 +182,7 @@ mod tests {
                 statement: statement.to_owned(),
                 locked: false,
                 applies_to: std::collections::BTreeMap::new(),
+                digest: String::new(),
             },
             layer: "user".to_owned(),
             is_held: false,

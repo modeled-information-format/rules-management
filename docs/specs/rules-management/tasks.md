@@ -71,15 +71,15 @@ The release build prints 1,000 documents in about 0.05 seconds on the owner's co
 
 ## Phase 4: The server
 
-Waits until the template's `main` has the record and the check of its crates (its immutable-crates tasks 3.1 to 4.2), and a way for a
-project to add a resource of its own (its task 3.6).
+Made from the template's commit `0a86847`.
 
-- [ ] 4.1 Generate the project with `stdio`, `tools`, `resources`, `input` and `content-oci`, and move the engine in
-- [ ] 4.2 The resource from the engine, in place of the fixed text (5.1)
-- [ ] 4.3 `rules_find_entries` (6.8)
-- [ ] 4.4 `rules_configure_project` with elicitation (6.1 to 6.4, 6.7)
-- [ ] 4.5 `rules_save_entry` (6.5 to 6.7, 6.9)
-- [ ] 4.6 A tutorial, how-to pages for a lock and a waiver, and a reference page of the project file
+- [x] 4.1 Generate the project with `stdio`, `tools`, `resources`, `input` and `content-oci`, and move the engine in
+- [x] 4.2 The resource from the engine, in place of the fixed text (5.1)
+- [x] 4.3 `rules_find_entries` (6.8)
+- [x] 4.4 `rules_configure_project` with elicitation (6.1 to 6.4, 6.7)
+- [x] 4.5 `rules_save_entry` (6.5 to 6.7, 6.9)
+- [x] 4.6 A tutorial, how-to pages for a lock and a waiver, and a reference page of the project file
+- [x] 4.7 One digest of all rules in the trailer, and an audit log that names them (9.8 to 9.11)
 
 **Gate:** `just gate` passes. In a real Claude Code session, in a project with no project file on its trunk, setup asks for a missing risk
 tier, and the next read includes the rule that was undecided.

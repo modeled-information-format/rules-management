@@ -3,6 +3,7 @@ id: 214b1afd-ccf0-4f61-8a32-3e6f21d65699
 type: semantic
 created: '2026-12-31T00:00:00Z'
 namespace: reference/cli
+modified: '2027-01-01T00:00:00Z'
 title: "Command line: rules-management"
 description: "Commands, options, files and exit codes."
 tags:
@@ -22,8 +23,10 @@ The program `rules-management` checks and prints the rules and preferences for A
 ```text
 rules-management check [SOURCE OPTIONS] [--format FORMAT]
 rules-management show  [SOURCE OPTIONS] [--working] [--part NUMBER] [--format FORMAT]
-rules-management record [SOURCE OPTIONS] FILE
+rules-management record [SOURCE OPTIONS] [--audit-file FILE] FILE
+rules-management record-commit [SOURCE OPTIONS] [--audit-file FILE]
 rules-management hook  [--format FORMAT]
+rules-management stdio [SERVER OPTIONS]
 ```
 
 ## Commands
@@ -32,8 +35,10 @@ rules-management hook  [--format FORMAT]
 |---|---|---|
 | `check` | Every layer and the project file, in the working folder and, with trunk reading on, on the trunk | Every fault |
 | `show` | The same | The rules for the project |
-| `record` | The same, the index, and the commit message in `FILE` | Nothing. It adds [the trailer](#the-trailer) to `FILE`, if the trailer is on |
+| `record` | The same, the index, and the commit message in `FILE` | Nothing. It adds [the trailer](#the-trailer) to `FILE` and a line to [the audit log](rules-audit-log.md), if the trailer is on |
+| `record-commit` | The last commit | Nothing. It adds the ID of the commit to the audit log, if the trailer is on and the commit has one |
 | `hook` | Nothing | Where the rules are, for a session start |
+| `stdio` | Every layer and the project file, at each request | Messages to its client. See [the MCP server](mcp-server.md) |
 
 ## Command options
 
@@ -42,10 +47,11 @@ rules-management hook  [--format FORMAT]
 | `--format` | `check`, `show`, `hook` | `pretty` or `json` | `show`: `pretty`. Others: `pretty` on a terminal, else `json` | The form of the output. The JSON of `hook` is the form that Claude Code reads |
 | `--working` | `show` | Flag | Off | Uses the project's files in the working folder, also with trunk reading on |
 | `--part` | `show` | Number from 1 | 1 | The part to print. A text of more than 25,000 characters has several, and each part says how many |
+| `--audit-file` | `record`, `record-commit` | File | `~/.local/state/rules-management/audit.jsonl` | The [audit log](rules-audit-log.md) that gets the line |
 
 ## Source options
 
-They belong to `check`, `show` and `record`, and stand after the command.
+They belong to `check`, `show`, `record` and `record-commit`, and stand after the command.
 
 | Option | Type | Default | Description |
 |---|---|---|---|
@@ -58,16 +64,21 @@ An option on the command line wins over the user's file. Of two switches that di
 
 ## The trailer
 
-`record` adds one line to a commit message, and replaces its own older ones. Example: `AI-Rules: project@this example-org@sha256:41ab +personal`
+`record` adds one line to a commit message, and replaces its own older ones. Example, with short digests:
+
+```text
+AI-Rules: sha256:5f0c project@this example-org@sha256:41ab +personal
+```
 
 | Part | Present | Description |
 |---|---|---|
+| `sha256:DIGEST` | Always | The [digest of every rule in force](rules-audit-log.md#the-digests), from the organization, the user and the project. The audit log lists them |
 | `project@ID` | Rules read from the trunk | The full ID of the trunk's commit |
 | `project@this` | Rules read from the working folder | The commit with the trailer has the same rules |
 | `project@modified` | Rules read from the working folder | The commit has other rules, or none |
 | `project@none` | Always possible | The project has no project file and no rules |
 | `LAYER@DIGEST` | For each organization layer | The digest of its artifact |
-| `+personal` | If the set has an entry of the user | Nothing else about it is recorded |
+| `+personal` | If the set has an entry of the user | Its rules are part of the digest, and named only in the audit log |
 
 `record` finds the repository from the current folder, and not from `GIT_DIR`. If it cannot make the trailer, it prints a problem, leaves `FILE` as it is, and
 ends with 0. An empty message, one with only a sign-off, and an unchanged `commit.template` get no trailer. A template named with `git commit -t` and a
@@ -105,6 +116,7 @@ squashed commit, `this` means that commit.
 | `GIT_INDEX_FILE` | Path | The index of the repository | The index that `record` compares with. Git sets it for a hook |
 | `XDG_CONFIG_HOME` | Full path | `~/.config` | The folder above the user's file |
 | `XDG_DATA_HOME` | Full path | `~/.local/share` | The folder above the user's rules |
+| `XDG_STATE_HOME` | Full path | `~/.local/state` | The folder above the audit log |
 
 A value of `HOME` or of an `XDG` variable that is empty or not a full path is ignored.
 
@@ -113,8 +125,9 @@ A value of `HOME` or of an `XDG` variable that is empty or not a full path is ig
 | Path | Access | Description |
 |---|---|---|
 | `~/.config/rules-management/config.toml` | Read | The user's file |
-| `~/.local/share/rules-management/rules/**/*.md` | Read | The user's rules |
-| `.config/rules-management/config.toml` in the project | Read | The project file |
+| `~/.local/share/rules-management/rules/**/*.md` | Read. The tool `rules_save_entry` writes | The user's rules |
+| `~/.local/state/rules-management/audit.jsonl` | Write | The [audit log](rules-audit-log.md) of the trailer |
+| `.config/rules-management/config.toml` in the project | Read | The [project file](project-file.md) |
 | `.config/rules-management/rules/**/*.md` in the project | Read | The project's rules |
 
 Each `.md` file in a rules folder is a MIF document of the ontology `ai-rules`. Other files
@@ -129,26 +142,11 @@ and hidden ones are ignored. In a project, a link that leads out of it is an err
 | `git.trunk_ref` | String | None | As `--git-trunk-ref` |
 | `layers` | List of names | Empty | Organization layers. This version refuses a list with a name in it |
 
-## The project file
-
-| Key | Type | Default | Values |
-|---|---|---|---|
-| `project.id` | String | None | Lower-case letters, digits and hyphens |
-| `project.languages` | List | Not set | Names from GitHub Linguist 9.8.2, such as `Rust` |
-| `project.technologies` | List | Not set | Names in lower case, without spaces |
-| `project.forms` | List | Not set | `standalone/mobile`, `standalone/iot`, `standalone/desktop`, `standalone/web`, `standalone/backend`, `standalone/other`, `addon`, `library`, `configurationFiles` |
-| `project.domains` | List | Not set | Lower-case letters, digits and hyphens |
-| `project.risk_tier` | String | Not set | A tier of the risk scale, which is a document in one of the layers |
-| `project.other.NAME` | List | Not set | Any text |
-| `rules.exclude` | List | Empty | Rule IDs |
-
-A key that is not in these tables is an error. `git` and `layers` are errors in a project file.
-
 ## Exit codes
 
 | Code | Description |
 |---|---|
-| 0 | Done. Also when `record` could not add a trailer |
+| 0 | Done. Also when `record` or `record-commit` could not do its work |
 | 1 | `check` found a fault |
 | 2 | The command line is wrong, or there is no such part |
 | 4 | A file or folder is missing or not valid |

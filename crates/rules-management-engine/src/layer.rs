@@ -37,6 +37,8 @@ pub struct Layer {
     pub digest: Option<String>,
     /// The active entries, one for each ID.
     pub entries: BTreeMap<RuleId, Entry>,
+    /// The entries that are not active, each with its status.
+    pub unused: Vec<(Entry, String)>,
     /// The waivers.
     pub waivers: Vec<Waiver>,
     /// The risk scales, each with its file.
@@ -80,7 +82,7 @@ impl Layer {
             Document::Entry(entry) => entry,
             Document::Waiver(waiver) => return self.waivers.push(waiver),
             Document::Scale(scale) => return self.scales.push((file.to_owned(), scale)),
-            Document::Unused => return,
+            Document::Unused(entry, status) => return self.unused.push((entry, status)),
         };
         if let Some(other) = first.get(&entry.id) {
             let message = format!("'{other}' has an active entry '{}' too", entry.id);

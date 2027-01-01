@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use rules_management_engine::{Engine, EngineError, Folders, NewCommit, Sources, UserFile, View};
+use rules_management_engine::{AuditLog, Engine, EngineError, Folders, NewCommit, Sources, View};
 use serde_json::json;
 
-use crate::args::{Format, SourceArgs};
+use crate::args::{Format, LogArgs, SourceArgs};
 use crate::output::{Output, json as to_json};
 
 /// Facts and no orders: a client may take an order from a hook for an attack.
@@ -42,24 +42,8 @@ fn today() -> Date {
 
 fn sources(args: &SourceArgs) -> Result<Sources, EngineError> {
     let folders = Folders::new(|name| std::env::var_os(name));
-    let file = match folders.user_file() {
-        Some(path) => UserFile::read(&path)?,
-        None => UserFile::default(),
-    };
-    let here = args.project.clone().map_or_else(std::env::current_dir, Ok);
-    let here = here.map_err(|source| unreadable(Path::new("."), source))?;
-    let here = absolute(&here)?;
-    let project = if args.project.is_some() {
-        folders.is_project(&here).then_some(here)
-    } else {
-        folders.project_of(&here)
-    };
-    Ok(Sources {
-        organization: Vec::new(),
-        user_rules: folders.user_rules()?,
-        project,
-        git: args.git().over(file.git)?,
-    })
+    let here = std::env::current_dir().map_err(|source| unreadable(Path::new("."), source))?;
+    Sources::find(&folders, &here, &args.choices())
 }
 
 /// Checks every source.
@@ -104,7 +88,7 @@ pub fn show(
 }
 
 /// Adds the trailer to the message of the commit that Git is making.
-pub fn record(args: &SourceArgs, message: PathBuf) -> Result<(), EngineError> {
+pub fn record(args: &SourceArgs, log: LogArgs, message: PathBuf) -> Result<(), EngineError> {
     let sources = sources(args)?;
     let commit = NewCommit {
         message,
@@ -114,7 +98,22 @@ pub fn record(args: &SourceArgs, message: PathBuf) -> Result<(), EngineError> {
         // Git tells a hook in this way that it opens no editor.
         is_edited: std::env::var_os("GIT_EDITOR").is_none_or(|editor| editor != ":"),
     };
-    Engine::new()?.record(&sources, &commit, today())
+    Engine::new()?.record(&sources, &commit, &audit_log(log)?)
+}
+
+/// Writes the ID of the last commit to the audit log.
+pub fn record_commit(args: &SourceArgs, log: LogArgs) -> Result<(), EngineError> {
+    let sources = sources(args)?;
+    Engine::record_commit(&sources, &absolute(Path::new("."))?, &audit_log(log)?)
+}
+
+fn audit_log(args: LogArgs) -> Result<AuditLog, EngineError> {
+    let path = match args.audit_file {
+        Some(path) => absolute(&path)?,
+        None => Folders::new(|name| std::env::var_os(name)).audit_log()?,
+    };
+    let now = Timestamp::now();
+    Ok(AuditLog { path, now })
 }
 
 /// Prints the pointer to the rules.

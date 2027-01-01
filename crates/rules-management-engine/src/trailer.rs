@@ -3,16 +3,19 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use jiff::Timestamp;
+
 use crate::assembly::{AssembledSet, Origin};
 use crate::error::EngineError;
 use crate::folder::unreadable;
 use crate::git::MessageSettings;
 use crate::layer::Layer;
+use crate::write;
 
 /// The name of the trailer.
 pub const KEY: &str = "AI-Rules";
-/// How each trailer of this program starts.
-const START: &[u8] = b"AI-Rules: project@";
+/// How each trailer of this program starts. Older ones have no digest.
+const STARTS: [&[u8]; 2] = [b"AI-Rules: sha256:", b"AI-Rules: project@"];
 /// The end of the line under which Git shows the changes in an editor.
 const SCISSORS: &[u8] = b" ------------------------ >8 ------------------------";
 
@@ -28,6 +31,15 @@ pub struct NewCommit {
     pub folder: PathBuf,
     /// Whether the message went through an editor.
     pub is_edited: bool,
+}
+
+/// The log of the rules behind each trailer, and the time of a new line in it.
+#[derive(Debug, Clone)]
+pub struct AuditLog {
+    /// The file.
+    pub path: PathBuf,
+    /// The time now.
+    pub now: Timestamp,
 }
 
 /// Where the project's own rules can be read again.
@@ -47,9 +59,10 @@ pub fn failed(message: impl Into<String>) -> EngineError {
     }
 }
 
-/// The value of the trailer. `user` is the name of the user's layer.
+/// The value of the trailer, with the digest of the set first. `user` is the name of the user's layer.
 pub fn value(
     set: &AssembledSet,
+    digest: &str,
     pointer: Pointer,
     organization: &[Layer],
     user: &str,
@@ -60,7 +73,7 @@ pub fn value(
         (_, Pointer::Modified) => "modified",
         (_, Pointer::None) => "none",
     };
-    let mut parts = vec![format!("project@{project}")];
+    let mut parts = vec![digest.to_owned(), format!("project@{project}")];
     for layer in organization {
         let name = &layer.name;
         let Some(digest) = &layer.digest else {
@@ -217,7 +230,7 @@ fn guess(message: &[u8]) -> Option<String> {
 pub fn without_old(message: &[u8]) -> Vec<u8> {
     let lines = message.split_inclusive(|byte| *byte == b'\n');
     lines
-        .filter(|line| !line.starts_with(START))
+        .filter(|line| !STARTS.iter().any(|start| line.starts_with(start)))
         .flatten()
         .copied()
         .collect()
@@ -225,15 +238,8 @@ pub fn without_old(message: &[u8]) -> Vec<u8> {
 
 /// Replaces the file in one step, so that a failure leaves it as it was.
 pub fn replace(path: &Path, content: &[u8]) -> Result<(), EngineError> {
-    let mut name = path.file_name().unwrap_or_default().to_owned();
-    name.push(".rules-management");
-    let new = path.with_file_name(name);
-    let written = fs::write(&new, content).and_then(|()| fs::rename(&new, path));
-    written.map_err(|source| {
-        // It may not be there, and the first failure is the one to report.
-        let _ = fs::remove_file(&new);
-        failed(format!("cannot write '{}': {source}", path.display()))
-    })
+    write::replace(path, content, false)
+        .map_err(|source| failed(format!("cannot write '{}': {source}", path.display())))
 }
 
 pub fn read(path: &Path) -> Result<Vec<u8>, EngineError> {
@@ -268,8 +274,17 @@ mod tests {
             layer("far", Some("sha256:41ab")),
             layer("near", Some("sha256:77")),
         ];
-        let found = value(&set(Origin::Folder), Pointer::This, &layers, "user").unwrap();
-        assert_eq!(found, "project@this far@sha256:41ab near@sha256:77");
+        let found = value(
+            &set(Origin::Folder),
+            "sha256:0",
+            Pointer::This,
+            &layers,
+            "user",
+        );
+        assert_eq!(
+            found.unwrap(),
+            "sha256:0 project@this far@sha256:41ab near@sha256:77"
+        );
     }
 
     #[test]
@@ -279,7 +294,13 @@ mod tests {
             layer("far\nSigned-off-by: x", Some("sha256:41ab")),
             layer("far", Some("sha256:41ab +personal")),
         ] {
-            let found = value(&set(Origin::Folder), Pointer::This, &[wrong], "user");
+            let found = value(
+                &set(Origin::Folder),
+                "sha256:0",
+                Pointer::This,
+                &[wrong],
+                "user",
+            );
             assert!(matches!(found, Err(EngineError::Trailer { .. })));
         }
     }
