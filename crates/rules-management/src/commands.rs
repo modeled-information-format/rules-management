@@ -9,7 +9,6 @@ use jiff::tz::TimeZone;
 use rules_management_engine::{
     Artifacts, AuditLog, Engine, EngineError, Folders, NewCommit, NotRead, Sources, View,
 };
-use rules_management_mounts::OciArtifacts;
 use serde_json::json;
 
 use crate::args::{Format, LogArgs, SourceArgs};
@@ -44,7 +43,7 @@ fn today() -> Date {
 }
 
 fn sources(engine: &mut Engine, args: &SourceArgs) -> Result<Sources, EngineError> {
-    find(engine, &OciArtifacts, args)
+    find(engine, rules_management::ARTIFACTS, args)
 }
 
 /// The project and the switches, without the organization layers. A hook that has nothing to do must

@@ -68,7 +68,7 @@ fn join(_: Choices, builder: ServerBuilder) -> ServerBuilder {
 
 #[cfg(any(feature = "resources", feature = "tools"))]
 fn join(choices: Choices, builder: ServerBuilder) -> ServerBuilder {
-    rules_management_custom::serve(choices);
+    rules_management_custom::serve(choices, crate::ARTIFACTS);
     #[cfg(feature = "resources")]
     let builder = builder.resources(std::sync::Arc::new(rules_management_custom::Assembled));
     builder

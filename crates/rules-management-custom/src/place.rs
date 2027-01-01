@@ -7,15 +7,17 @@ use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use mcpref_tools::ToolError;
-use rules_management_engine::{Choices, Engine, EngineError, Folders, Sources};
-use rules_management_mounts::OciArtifacts;
+use rules_management_engine::{Artifacts, Choices, Engine, EngineError, Folders, Sources};
 
 /// A tool is made before the options are read, and cannot be given them. One program serves one project.
-static CHOICES: OnceLock<Choices> = OnceLock::new();
+static SERVED: OnceLock<(Choices, Reader)> = OnceLock::new();
 
-/// Says which project to serve. Only the first call counts.
-pub fn serve(choices: Choices) {
-    let _ = CHOICES.set(choices);
+/// What reads the organization layers.
+type Reader = &'static (dyn Artifacts + Sync);
+
+/// Says which project to serve, and what reads the organization layers. Only the first call counts.
+pub fn serve(choices: Choices, artifacts: Reader) {
+    let _ = SERVED.set((choices, artifacts));
 }
 
 /// Where a tool works.
@@ -50,7 +52,7 @@ impl Place {
                 ..Sources::default()
             });
         }
-        let Some(choices) = CHOICES.get() else {
+        let Some((choices, artifacts)) = SERVED.get() else {
             return Ok(Sources::default());
         };
         let here = std::env::current_dir().map_err(|source| EngineError::Read {
@@ -58,7 +60,7 @@ impl Place {
             source,
         })?;
         let folders = Folders::new(|name| std::env::var_os(name));
-        Sources::find(engine, &OciArtifacts, &folders, &here, choices)
+        Sources::find(engine, *artifacts, &folders, &here, choices)
     }
 
     /// Runs the engine on a thread of its own, because it reads files and can start `git`.

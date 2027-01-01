@@ -30,6 +30,24 @@ mod program {
         assert_eq!(help.lines().next(), Some(app.description()));
     }
 
+    #[cfg(not(feature = "content-oci"))]
+    #[test]
+    fn without_the_feature_an_organization_layer_is_refused_and_not_left_out() {
+        let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-mounts");
+        let folder = home.join(".config/rules-management");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("config.toml"), "[[mount]]\n").unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rules-management"))
+            .args(["show", "--project", "."])
+            .env("HOME", &home)
+            .env_remove("XDG_CONFIG_HOME")
+            .output()
+            .unwrap();
+        assert!(output.stdout.is_empty());
+        let problem = String::from_utf8(output.stderr).unwrap();
+        assert!(problem.contains("built without the Cargo feature"));
+    }
+
     #[cfg(feature = "stdio")]
     #[test]
     fn a_client_learns_the_name_of_this_project() {

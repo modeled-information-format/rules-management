@@ -24,7 +24,11 @@ required-features = ["tools"]
 # of the same name in `mcpref-server`, and `docs/reference/features.md` says what each one adds.
 [[test]]
 name = "server"
-required-features = ["stdio", "tools", "resources", "input"]
+required-features = ["stdio", "tools", "resources", "input", "content-oci"]
+
+[[test]]
+name = "organization"
+required-features = ["content-oci"]
 
 [features]
 default = ["stdio", "tools", "resources", "input", "content", "content-oci"]
@@ -34,8 +38,8 @@ resources = ["content", "dep:rules-management-custom", "mcpref-server/resources"
 input = ["tools", "mcpref-server/input"]
 # Turned on by each feature that reads files. It serves nothing by itself.
 content = ["mcpref-server/content"]
-# The crate for organization layers can fetch, so the mounts of the server can too.
-content-oci = ["content", "mcpref-server/content-oci-fetch"]
+# Organization layers from OCI artifacts. Their crate can fetch, so the mounts of the server can too.
+content-oci = ["content", "dep:rules-management-mounts", "mcpref-server/content-oci-fetch"]
 
 [lints]
 workspace = true
@@ -46,7 +50,7 @@ jiff.workspace = true
 rules-management-custom = { workspace = true, optional = true }
 mcpref-server.workspace = true
 rules-management-engine.workspace = true
-rules-management-mounts.workspace = true
+rules-management-mounts = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 

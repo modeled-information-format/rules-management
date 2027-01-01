@@ -369,3 +369,4 @@ tests that a held lock always wins. A real Claude Code session tests the hook an
 | D61 | A fetched artifact is kept in the cache folder. Its name there depends on the key or the policy | Derived from D60, 5.2 and 9.1: the rules are read at each request and commit |
 | D62 | An artifact without a document, or one that cannot be read, stops the assembly | Derived from D17: nothing is left out in silence |
 | D63 | The user's own file allows the registry that it names | Derived from 2.3: nobody else can write there |
+| D64 | Only a build with the feature `content-oci` can read organization layers. Another one refuses a user's file with `[[mount]]` | Derived from D17, and from the template's check that no other build holds code that reads archives |

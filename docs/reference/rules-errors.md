@@ -46,7 +46,8 @@ is the address of a section on this page.
 ## organization-layers-invalid
 
 - **Status:** 400. **Exit code:** 4.
-- **Cause:** A `[[mount]]` table in the user's file has a missing or wrong value, two tables have one `domain`, or there are more than 16 of them.
+- **Cause:** A `[[mount]]` table in the user's file has a missing or wrong value, two tables have one `domain`, there are more than 16 of them, or the program was built
+  without the Cargo feature `content-oci`.
 - **Fix:** Correct each table that the message names. They are counted from 1.
 
 ## artifact-refused

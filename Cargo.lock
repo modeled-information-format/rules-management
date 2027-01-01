@@ -2140,7 +2140,6 @@ dependencies = [
  "mcpref-tools",
  "rmcp",
  "rules-management-engine",
- "rules-management-mounts",
  "schemars",
  "serde",
  "serde_json",
