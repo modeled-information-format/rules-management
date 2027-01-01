@@ -62,7 +62,7 @@ impl Feature for Rules {
 
 /// Without the crate that serves something, the options change nothing.
 #[cfg(not(any(feature = "resources", feature = "tools")))]
-const fn join(_: Choices, builder: ServerBuilder) -> ServerBuilder {
+fn join(_: Choices, builder: ServerBuilder) -> ServerBuilder {
     builder
 }
 

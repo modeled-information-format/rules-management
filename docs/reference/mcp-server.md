@@ -33,7 +33,7 @@ rules-management stdio [--project FOLDER] [--git-trunk] [--allow-writes --audit-
 | `rules:///assembled/{part}` | `text/markdown` | A later part, from 2, of a text longer than 25,000 characters |
 
 Each reading assembles the rules again, so a changed file counts at once. If the rules have a fault, the reading fails with a
-[problem](errors.md) in the `data` of the error.
+[problem](rules-errors.md) in the `data` of the error.
 
 ## Tools
 

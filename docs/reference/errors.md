@@ -1,119 +1,35 @@
 ---
-id: 6c7764f0-ec4c-41ec-8704-99267a843fdf
+id: b9258a6a-7f7c-4554-a973-40625ca16b5a
 type: semantic
-created: '2026-12-31T00:00:00Z'
+created: '2027-01-01T00:00:00Z'
 namespace: reference/errors
-title: "Errors: rules-management"
-description: "Every type of problem that the commands report."
+title: "Errors of the server"
+description: "Each problem that stops the server, and what to do."
 tags:
   - reference
-  - cli
   - errors
 relationships:
   - type: relates-to
-    target: /docs/reference/command-line.md
+    target: /docs/reference/rules-errors.md
 ---
 
-# Errors
+# Errors of the server
 
-The problems that `rules-management` prints to standard error when a command cannot run. For `record`, the field `exit_code` is always 0, because the commit goes on. The form is RFC 9457: text on a terminal, else JSON. The field `type`
-is the address of a section on this page.
+This page describes each problem that stops the program.
 
-## no-home-folder
+The program writes one problem to standard error. On a terminal that is a sentence and a fix. Anywhere else it is one
+line of JSON, as RFC 9457 describes, with the address of a section on this page as its `type`:
 
-- **Status:** 500. **Exit code:** 4.
-- **Cause:** No folder for the user's rules is known.
-- **Fix:** Set `HOME`, or `XDG_CONFIG_HOME` and `XDG_DATA_HOME`, to full paths.
+| Field | Holds |
+|---|---|
+| `type` | The address of the section |
+| `title`, `status`, `exit_code` | The same for each problem of a type |
+| `detail` | What happened this time |
+| `suggested_fix` | `description` says what to do, and `applicability` how sure that is |
+| `retry_after` | Always `null` |
+| `code_actions` | Always empty |
 
-## project-folder-missing
-
-- **Status:** 404. **Exit code:** 4.
-- **Cause:** The folder after `--project` is not a folder.
-- **Fix:** Name a folder that exists.
-
-## file-unreadable
-
-- **Status:** 500. **Exit code:** 4.
-- **Cause:** A file or folder exists and cannot be read, or an organization layer's folder is missing.
-- **Fix:** Check the path and its permissions.
-
-## user-file-invalid
-
-- **Status:** 400. **Exit code:** 4.
-- **Cause:** The user's file is not valid TOML, or has an unknown key or a wrong type.
-- **Fix:** Correct the line that the message names.
-
-## organization-layers-unavailable
-
-- **Status:** 501. **Exit code:** 4.
-- **Cause:** The user's file has `layers`. This version cannot read them.
-- **Fix:** Remove `layers` until a version can read them.
-
-## layer-name-invalid
-
-- **Status:** 400. **Exit code:** 4.
-- **Cause:** An organization layer has no name, the name `user` or `project`, or the name of another one.
-- **Fix:** Choose another name.
-
-## rules-refused
-
-- **Status:** 422. **Exit code:** 4.
-- **Cause:** A document or the project file has a fault. The field `faults` lists each one.
-- **Fix:** Correct the files, then run `rules-management check`.
-
-## part-missing
-
-- **Status:** 404. **Exit code:** 2.
-- **Cause:** The text has fewer parts than the number after `--part`, or the number is 0.
-- **Fix:** Name a part from 1 to the number of parts.
-
-## trunk-reading-off
-
-- **Status:** 400. **Exit code:** 2.
-- **Cause:** `--git-trunk-ref` names a trunk, and trunk reading is off.
-- **Fix:** Add `--git-trunk`, or leave out `--git-trunk-ref`.
-
-## output-failed
-
-- **Status:** 500. **Exit code:** 5.
-- **Cause:** The result could not be written, for example because the disk is full.
-- **Fix:** Check that the disk has room and that the target can be written.
-
-## no-project
-
-- **Status:** 400. **Exit code:** 4.
-- **Cause:** A tool has to read or write the project, and there is none: the server runs in the home folder, or in a folder that holds the user's own file.
-- **Fix:** Start the server in the folder of a project, or name one with `--project`.
-
-## change-refused
-
-- **Status:** 422. **Exit code:** 4.
-- **Cause:** A tool was asked for a change that is not valid, that would give the rules a new fault, or that a link leads out of the project. Nothing was written.
-- **Fix:** Correct what the message names, then try again.
-
-## file-unwritable
-
-- **Status:** 500. **Exit code:** 5.
-- **Cause:** A file of a rule or the project file cannot be written. The old file is still there.
-- **Fix:** Check that the disk has room and that you may write there.
-
-## trailer-not-added
-
-- **Status:** 422. **Exit code:** 0, because the commit goes on.
-- **Cause:** `record` could not make the trailer: the message is empty or an unchanged template, the project is not in the repository of the commit, an organization layer has no digest, or the audit log cannot be written. `record-commit` reports the last one too.
-- **Fix:** Correct what the message names, then amend the commit.
-
-## git-failed
-
-- **Status:** 500. **Exit code:** 5.
-- **Cause:** Trunk reading or the trailer is on, and `git` is not installed or reports an error. A file that a partial clone has not fetched is one, because the program does not fetch.
-- **Fix:** Correct what Git reports, or use `--no-git-trunk` and `--no-git-trailer`.
-
-## ontology-unusable
-
-- **Status:** 500. **Exit code:** 70.
-- **Cause:** The ontology in the program cannot be used. This is a bug.
-- **Fix:** Report it.
+Problems with rules, and with the files that hold them, are on [their own page](rules-errors.md).
 
 ## usage-invalid
 
@@ -158,6 +74,15 @@ than 32 bytes.
 | Status | Exit code | What to do |
 |---|---|---|
 | 400 | 4 | make a new one, for example with `openssl rand -hex 32` |
+
+## certificates-invalid
+
+**The certificates cannot be used.** The file for `--ca-file` cannot be read, holds no certificate, or
+holds something else too, such as a private key or a damaged certificate.
+
+| Status | Exit code | What to do |
+|---|---|---|
+| 400 | 4 | give a PEM file that this user may read, with certificates and nothing else |
 
 ## content-invalid
 
@@ -228,6 +153,67 @@ one client over the transport. A mount at run time lives in one copy of the prog
 |---|---|---|
 | 400 | 2 | add --audit-file PATH, or leave out --allow-writes |
 
+## state-key-missing
+
+**No key for the state of a question.** The server can ask the user questions and serves clients over HTTP,
+also if only this computer can reach it, and no file with a key was given.
+
+| Status | Exit code | What to do |
+|---|---|---|
+| 400 | 2 | make a key with `openssl rand -hex 32`, and name its file with --state-key-file |
+
+## authorization-missing
+
+**The server would be open to anyone.** Other computers could reach it, because of `--listen`, `--public-url`, or
+`--allow-host`, and nothing checks who they are.
+
+| Status | Exit code | What to do |
+|---|---|---|
+| 400 | 2 | use only addresses of this computer, turn authorization on, or add --allow-no-authorization to accept the risk |
+
+## https-missing
+
+**Requests would not be encrypted.** Other computers could reach the server, and nothing says that a proxy in
+front of it uses HTTPS.
+
+| Status | Exit code | What to do |
+|---|---|---|
+| 400 | 2 | give the https address of the proxy with --public-url, or add --allow-plain-http to accept the risk |
+
+## public-url-missing
+
+**The server card has no address.** The card tells clients where to connect, and no public address was given.
+
+| Status | Exit code | What to do |
+|---|---|---|
+| 400 | 2 | give the address that clients use with --public-url |
+
+## traces-invalid
+
+**Traces cannot be sent with these settings.** The variables for OpenTelemetry hold headers, and the
+address of the collector is neither `https` nor on this computer. Or one of the variables is not valid.
+
+| Status | Exit code | What to do |
+|---|---|---|
+| 400 | 2 | use https for a collector that needs headers, and check the variables that start with OTEL_ |
+
+## metrics-open
+
+**The metrics would be open to others.** `--metrics` names an address that other computers can reach.
+
+| Status | Exit code | What to do |
+|---|---|---|
+| 400 | 2 | use an address of this computer, or add --allow-open-metrics to accept the risk |
+
+## address-unusable
+
+**The address cannot be used.** Another program uses the port, the address is not one of this computer, or this user
+may not use the port, such as one under 1024. The address can be that of `--listen` or `--metrics`.
+
+| Status | Exit code | What to do |
+|---|---|---|
+| 500 | 5 | stop the other program that uses the port, or choose another address |
+
 ## no-transport
 
 **No transport is built in.** The program was built without any Cargo feature that lets a client connect.
@@ -235,6 +221,15 @@ one client over the transport. A mount at run time lives in one copy of the prog
 | Status | Exit code | What to do |
 |---|---|---|
 | 500 | 70 | build the program with a transport, such as the Cargo feature `stdio` or `http` |
+
+## identity-invalid
+
+**The program's own name cannot be used.** The name, the namespace, or the description that the program's
+crate gives to the server breaks a rule for the answers of a new project. This is a mistake in the source code.
+
+| Status | Exit code | What to do |
+|---|---|---|
+| 500 | 70 | correct the name, the namespace, or the description in the program's crate |
 
 ## connection-failed
 

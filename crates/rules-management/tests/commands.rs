@@ -444,7 +444,7 @@ mod commands {
     #[test]
     fn every_type_of_problem_has_a_section_on_the_page() {
         let source = include_str!("../../rules-management-engine/src/error.rs");
-        let page = include_str!("../../../docs/reference/errors.md");
+        let page = include_str!("../../../docs/reference/rules-errors.md");
         let mapping = source.split("fn kind(").nth(1).unwrap();
         let mapping = mapping.split("fn fix(").next().unwrap();
         let arms = mapping.split("Self::").skip(1);
@@ -454,8 +454,7 @@ mod commands {
             .filter_map(|line| line.strip_prefix("## "))
             .collect();
         assert_eq!(slugs.len(), source.matches("#[error(").count());
-        // Those of the server come after them.
-        assert_eq!(slugs, headings[..slugs.len()]);
+        assert_eq!(slugs, headings);
     }
 
     /// A user with so many preferences.

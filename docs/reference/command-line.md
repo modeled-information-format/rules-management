@@ -153,7 +153,7 @@ and hidden ones are ignored. In a project, a link that leads out of it is an err
 | 5 | Git failed, or the output could not be written |
 | 70 | A bug |
 
-Each problem behind the codes 2 to 70 is described in [errors](errors.md), except wrong options.
+Each problem behind the codes 2 to 70 is described in [errors with rules](rules-errors.md), or for `stdio` in [errors of the server](errors.md). Wrong options of the other commands have no page.
 
 ## Examples
 

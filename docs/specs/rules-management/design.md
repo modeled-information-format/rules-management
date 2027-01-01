@@ -356,3 +356,4 @@ tests that a held lock always wins. A real Claude Code session tests the hook an
 | D55 | A change of the text below an entry, which the trailer did not see before, makes `project@modified` if it is not in the commit | Derived from D52: the commit does not have that document |
 | D56 | The command line moved into the program crate of the template, so that there is one program | Derived from 8.1 and 8.2 |
 | D57 | `rules_save_entry` shows the whole entry and asks for a yes or no, and `rules_configure_project` asks one form for all missing categories | Derived from 6.1, 6.5 and 6.7 |
+| D58 | Problems with rules have a page of their own, `rules-errors.md` | Derived: the template tests that `errors.md` lists exactly the problems of its server |

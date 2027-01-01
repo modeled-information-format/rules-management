@@ -29,7 +29,8 @@
 | Page | Holds |
 |---|---|
 | [Command line](reference/command-line.md) | Commands, options, files and exit codes |
-| [Errors](reference/errors.md) | Every type of problem |
+| [Errors with rules](reference/rules-errors.md) | Problems with rules and with the files that hold them |
+| [Errors of the server](reference/errors.md) | Problems that stop the server |
 | [MCP server](reference/mcp-server.md) | The resource, the tools, and the options of the server |
 | [Project file](reference/project-file.md) | What a project says about itself |
 | [Audit log of the trailer](reference/rules-audit-log.md) | Which rules are behind the digest in a commit |

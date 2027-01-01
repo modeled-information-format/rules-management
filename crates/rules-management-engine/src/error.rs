@@ -4,7 +4,7 @@ use crate::layer::Fault;
 use crate::problem::{Applicability, Problem, SuggestedFix};
 
 /// The page that describes every type of problem.
-pub const PROBLEM_BASE: &str = "https://github.com/modeled-information-format/rules-management/blob/main/docs/reference/errors.md";
+pub const PROBLEM_BASE: &str = "https://github.com/modeled-information-format/rules-management/blob/main/docs/reference/rules-errors.md";
 
 /// Why the engine could not do what was asked.
 #[derive(Debug, thiserror::Error)]
