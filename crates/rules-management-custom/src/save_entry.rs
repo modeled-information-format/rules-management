@@ -182,7 +182,11 @@ impl WriteTool for Tool {
             .0
             .run(move |work| {
                 plan.write()?;
-                report(work, &draft, &plan)
+                // The file is written, whatever else is wrong.
+                let report = report(work, &draft, &plan);
+                Ok(report.unwrap_or_else(|error| {
+                    format!("Written to `{}`. {}", plan.path.display(), but(&error))
+                }))
             })
             .await?;
         Ok(Text(text))
@@ -282,6 +286,11 @@ fn projects(categories: &Categories) -> String {
         format!("{category} {}", values.join(" or "))
     });
     parts.collect::<Vec<_>>().join("; ")
+}
+
+/// What to say when a change was made, and the rules cannot be assembled after it.
+pub fn but(error: &EngineError) -> String {
+    format!("The rules cannot be assembled until something else is corrected: {error}")
 }
 
 fn report(work: &mut Work, draft: &Draft, plan: &Plan) -> Result<String, EngineError> {

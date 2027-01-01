@@ -11,11 +11,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::place::Place;
+use crate::save_entry::but;
 
 /// The choice that says that the project has no value at all.
 const NONE: &str = "none of these";
 
 const FILE: &str = ".config/rules-management/config.toml";
+
+const LATER: &str = "The trunk decides the rules of this project, so the change takes effect after it is \
+                     merged and fetched.";
+const NOW: &str = "It is in force now. Read `rules:///assembled` again.";
 
 /// Adds the tool to the server.
 pub fn register(registry: &mut Registry) {
@@ -84,15 +89,20 @@ impl WriteTool for Tool {
                 let today = work.today();
                 work.engine.configure(&work.sources, &answers)?;
                 let set = work.engine.assemble(&work.sources, View::Working, today)?;
-                let waits = work.engine.waits_for_merge(&work.sources)?;
-                Ok(report(&answers, set.undecided.len(), waits))
+                // The file is written, whatever is wrong on the trunk.
+                let after = match work.engine.waits_for_merge(&work.sources) {
+                    Ok(true) => LATER.to_owned(),
+                    Ok(false) => NOW.to_owned(),
+                    Err(error) => but(&error),
+                };
+                Ok(report(&answers, set.undecided.len(), &after))
             })
             .await?;
         Ok(Text(text))
     }
 }
 
-fn report(answers: &Categories, undecided: usize, waits: bool) -> String {
+fn report(answers: &Categories, undecided: usize, after: &str) -> String {
     let set = answers.iter().map(|(category, values)| {
         let values: Vec<&str> = values.iter().map(String::as_str).collect();
         let values = if values.is_empty() {
@@ -103,11 +113,6 @@ fn report(answers: &Categories, undecided: usize, waits: bool) -> String {
         format!("- {category}: {values}")
     });
     let set: Vec<String> = set.collect();
-    let after = if waits {
-        "The trunk decides the rules of this project, so the change takes effect after it is merged and fetched."
-    } else {
-        "It is in force now. Read `rules:///assembled` again."
-    };
     format!(
         "Written to `{FILE}`:\n\n{}\n\nEntries still undecided: {undecided}. {after}",
         set.join("\n")

@@ -84,7 +84,7 @@ mod server {
             let pipes = command.stdin(Stdio::piped()).stdout(Stdio::piped());
             let mut child = pipes.spawn().unwrap();
             Client {
-                input: child.stdin.take().unwrap(),
+                input: child.stdin.take(),
                 output: BufReader::new(child.stdout.take().unwrap()),
                 child,
             }
@@ -98,13 +98,15 @@ mod server {
 
     struct Client {
         child: Child,
-        input: ChildStdin,
+        /// Nothing once the client has left.
+        input: Option<ChildStdin>,
         output: BufReader<ChildStdout>,
     }
 
     impl Drop for Client {
         fn drop(&mut self) {
-            let _ = self.child.kill();
+            // The server ends by itself when its input does.
+            drop(self.input.take());
             let _ = self.child.wait();
         }
     }
@@ -117,7 +119,7 @@ mod server {
                 "io.modelcontextprotocol/clientCapabilities": {"elicitation": {"form": {}}},
             });
             let ask = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
-            writeln!(self.input, "{ask}").unwrap();
+            writeln!(self.input.as_mut().unwrap(), "{ask}").unwrap();
             let mut line = String::new();
             self.output.read_line(&mut line).unwrap();
             serde_json::from_str(&line).unwrap()
@@ -431,6 +433,83 @@ mod server {
         let answer = client.call("rules_save_entry", &entry);
         assert_eq!(answer["result"]["isError"], true, "{answer}");
         assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_place_of_the_temporary_file_is_not_followed() {
+        let place = Place::new("temporary-link");
+        place.user("go.md", &asking("go.short", "languages: [Go]"));
+        place.write(FILE, "");
+        let outside = place.home.join("outside");
+        write(&outside, "precious");
+        let planted = place.project.join(format!("{FILE}.rules-management"));
+        std::os::unix::fs::symlink(&outside, planted).unwrap();
+        let answers = accept(&json!({"languages": ["Go"]}));
+        let mut client = place.serve();
+        let (_, done) = client.answer("rules_configure_project", &json!({}), &answers);
+        assert!(text(&done).contains("Written"), "{done}");
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "precious");
+        assert!(
+            !fs::symlink_metadata(place.project.join(FILE))
+                .unwrap()
+                .is_symlink()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_keeps_its_rights_and_a_broken_link_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        let place = Place::new("rights");
+        place.user("go.md", &asking("go.short", "languages: [Go]"));
+        place.write(FILE, "");
+        let file = place.project.join(FILE);
+        fs::set_permissions(&file, PermissionsExt::from_mode(0o660)).unwrap();
+        let answers = accept(&json!({"languages": ["Go"]}));
+        let mut client = place.serve();
+        client.answer("rules_configure_project", &json!({}), &answers);
+        assert!(place.read(FILE).contains("Go"));
+        assert_eq!(
+            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o660
+        );
+
+        let link = place.home.join(USER_RULES).join("git.small-commits.md");
+        std::os::unix::fs::symlink("nowhere", &link).unwrap();
+        let answer = client.call("rules_save_entry", &save("The assistant shall stop."));
+        assert_eq!(answer["result"]["isError"], true, "{answer}");
+        assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+    }
+
+    #[test]
+    fn a_personal_entry_cannot_need_the_scale_of_one_project() {
+        let place = Place::new("foreign-scale");
+        fs::remove_file(place.home.join(USER_RULES).join("scale.md")).unwrap();
+        place.write(&format!("{RULES}/scale.md"), SCALE);
+        let mut client = place.serve();
+        let mut entry = save("The assistant shall stop.");
+        entry["action"]["save"]["applies_to"] = json!({"risk_tiers": ["elevated"]});
+        let answer = client.call("rules_save_entry", &entry);
+        assert_eq!(answer["result"]["isError"], true, "{answer}");
+        entry["layer"] = json!("project");
+        let (_, done) = client.answer("rules_save_entry", &entry, &accept(&json!({})));
+        assert!(text(&done).contains("Written"), "{done}");
+    }
+
+    #[test]
+    fn a_change_that_was_made_is_reported_also_when_other_rules_have_faults() {
+        let place = Place::new("other-faults");
+        place.user("broken.md", "no rule");
+        let mut client = place.serve();
+        let entry = save("The assistant shall stop.");
+        let (_, done) = client.answer("rules_save_entry", &entry, &accept(&json!({})));
+        assert_eq!(done["result"]["isError"], false, "{done}");
+        let text = text(&done);
+        assert!(
+            text.contains("Written") && text.contains("broken.md"),
+            "{text}"
+        );
     }
 
     #[test]

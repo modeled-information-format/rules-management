@@ -215,7 +215,9 @@ impl Engine {
             Some(root) => Project::read(ProjectFiles::from_folder(root)?, &mut self.checker),
             None => Project::default(),
         };
-        let before = all_faults(&shared, &project);
+        let everywhere = Project::default();
+        let mut before = all_faults(&shared, &project);
+        before.extend(all_faults(&shared, &everywhere));
         files.documents.retain(|(name, _)| name != file);
         files.documents.push((file.to_owned(), text.into()));
         files.documents.sort();
@@ -227,7 +229,11 @@ impl Engine {
             },
             Owner::Project => project.layer = layer,
         }
-        let after = all_faults(&shared, &project);
+        let mut after = all_faults(&shared, &project);
+        if owner == Owner::User && after.iter().all(|fault| before.contains(fault)) {
+            // The user's entries also have to do without the scale of this project.
+            after = all_faults(&shared, &everywhere);
+        }
         let new = after.iter().filter(|fault| !before.contains(fault));
         let faults: Vec<String> = new.map(Fault::to_string).collect();
         if faults.is_empty() {
@@ -260,7 +266,8 @@ fn new_file(draft: &Draft, user_rules: &Path, files: &Files) -> Result<String, E
         Owner::Project => (format!("{RULES}/{name}"), PathBuf::new()),
     };
     let is_taken = files.documents.iter().any(|(other, _)| *other == file);
-    if is_taken || path.exists() {
+    // A broken link is there too.
+    if is_taken || path.symlink_metadata().is_ok() {
         let why = format!(
             "'{file}' is there already, and has no valid entry '{}'",
             draft.id

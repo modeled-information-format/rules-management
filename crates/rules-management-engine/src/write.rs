@@ -8,19 +8,29 @@ use crate::error::EngineError;
 use crate::folder::link_fault;
 
 /// Puts `content` in place of the file at `path`. A reader sees the old file or
-/// the new one, and never a part. A new private file is for its user alone.
+/// the new one, and never a part. A file keeps its rights, and a new private file
+/// is for its user alone.
 pub fn replace(path: &Path, content: &[u8], is_private: bool) -> io::Result<()> {
     let mut name = path.file_name().unwrap_or_default().to_owned();
     name.push(".rules-management");
     let new = path.with_file_name(name);
+    // One can be left from a run that was stopped. A repository can also hold a link
+    // with this name, so the file has to be new: then no link is followed.
+    let _ = fs::remove_file(&new);
     let mut options = OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create_new(true);
     if is_private {
         keep_private(&mut options);
     }
     let written = options
         .open(&new)
-        .and_then(|mut file| file.write_all(content).and_then(|()| file.sync_all()))
+        .and_then(|mut file| {
+            if let Ok(old) = fs::metadata(path) {
+                file.set_permissions(old.permissions())?;
+            }
+            file.write_all(content)?;
+            file.sync_all()
+        })
         .and_then(|()| fs::rename(&new, path));
     if written.is_err() {
         // It may not be there, and the first failure is the one to report.
@@ -61,8 +71,14 @@ pub fn stays_in(root: &Path, path: &Path) -> Result<(), EngineError> {
 /// Writes a file of the user at `path`. A link to a file stays, and the file
 /// that it leads to changes.
 pub fn for_user(path: &Path, content: &[u8]) -> Result<(), EngineError> {
-    let real = fs::canonicalize(path);
-    save(real.as_deref().unwrap_or(path), content, true)
+    if fs::symlink_metadata(path).is_err() {
+        return save(path, content, true);
+    }
+    let real = fs::canonicalize(path).map_err(|source| EngineError::Save {
+        path: path.display().to_string(),
+        source,
+    })?;
+    save(&real, content, true)
 }
 
 fn save(path: &Path, content: &[u8], is_private: bool) -> Result<(), EngineError> {
