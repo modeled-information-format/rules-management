@@ -52,10 +52,6 @@ mod commands {
         fn command(&self, folder: &Path) -> Command {
             let mut command = Command::new(env!("CARGO_BIN_EXE_rules-management"));
             command.current_dir(folder).env("HOME", &self.home);
-            command
-                .env_remove("XDG_CONFIG_HOME")
-                .env_remove("XDG_DATA_HOME")
-                .env_remove("XDG_STATE_HOME");
             isolate(&mut command);
             command
         }
@@ -129,6 +125,11 @@ mod commands {
         command.env("GIT_CONFIG_NOSYSTEM", "1");
         command.env("GIT_CONFIG_GLOBAL", "/dev/null");
         command.env_remove("GIT_EDITOR");
+        // A CI runner sets these. With one of them, the program that a hook of
+        // Git starts reads other folders than those of the test.
+        for name in ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"] {
+            command.env_remove(name);
+        }
     }
 
     fn write(path: &Path, text: &str) {
