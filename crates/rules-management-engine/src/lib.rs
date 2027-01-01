@@ -25,7 +25,7 @@ mod text;
 mod trailer;
 mod write;
 
-pub use artifact::{Artifact, Artifacts};
+pub use artifact::{Artifact, Artifacts, NotRead};
 pub use assembly::{AssembledSet, Explained, Origin, Selected, Undecided, Use};
 pub use categories::{Categories, Category};
 pub use config::{GitChoices, GitSettings, MountTable, RegistryFiles, UserFile};

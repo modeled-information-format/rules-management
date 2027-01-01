@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use rules_management_engine::{AuditLog, Engine, EngineError, Folders, NewCommit, Sources, View};
+use rules_management_engine::{
+    Artifacts, AuditLog, Engine, EngineError, Folders, NewCommit, NotRead, Sources, View,
+};
 use rules_management_mounts::OciArtifacts;
 use serde_json::json;
 
@@ -42,9 +44,23 @@ fn today() -> Date {
 }
 
 fn sources(engine: &mut Engine, args: &SourceArgs) -> Result<Sources, EngineError> {
+    find(engine, &OciArtifacts, args)
+}
+
+/// The project and the switches, without the organization layers. A hook that has nothing to do must
+/// not wait for a registry.
+fn settings(engine: &mut Engine, args: &SourceArgs) -> Result<Sources, EngineError> {
+    find(engine, &NotRead, args)
+}
+
+fn find(
+    engine: &mut Engine,
+    artifacts: &dyn Artifacts,
+    args: &SourceArgs,
+) -> Result<Sources, EngineError> {
     let folders = Folders::new(|name| std::env::var_os(name));
     let here = std::env::current_dir().map_err(|source| unreadable(Path::new("."), source))?;
-    Sources::find(engine, &OciArtifacts, &folders, &here, &args.choices())
+    Sources::find(engine, artifacts, &folders, &here, &args.choices())
 }
 
 /// Checks every source.
@@ -95,6 +111,9 @@ pub fn show(
 /// Adds the trailer to the message of the commit that Git is making.
 pub fn record(args: &SourceArgs, log: LogArgs, message: PathBuf) -> Result<(), EngineError> {
     let mut engine = Engine::new()?;
+    if !settings(&mut engine, args)?.git.trailer {
+        return Ok(());
+    }
     let sources = sources(&mut engine, args)?;
     let commit = NewCommit {
         message,
@@ -109,7 +128,7 @@ pub fn record(args: &SourceArgs, log: LogArgs, message: PathBuf) -> Result<(), E
 
 /// Writes the ID of the last commit to the audit log.
 pub fn record_commit(args: &SourceArgs, log: LogArgs) -> Result<(), EngineError> {
-    let sources = sources(&mut Engine::new()?, args)?;
+    let sources = settings(&mut Engine::new()?, args)?;
     Engine::record_commit(&sources, &absolute(Path::new("."))?, &audit_log(log)?)
 }
 

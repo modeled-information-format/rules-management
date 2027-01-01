@@ -30,6 +30,7 @@ Do this when several people must get the same rules. The rules go into an OCI ar
 1. Check the rules. This command reads the folder as if it were your own layer, so it also reads your project:
 
    ```sh
+   rm -rf check
    mkdir -p check/rules-management
    cp -R rules check/rules-management/rules
    XDG_DATA_HOME="$PWD/check" rules-management check --format pretty
@@ -46,6 +47,7 @@ Do this when several people must get the same rules. The rules go into an OCI ar
 
    ```sh
    docker buildx build --provenance=false --output type=oci,dest=rules.tar .
+   rm -rf layout
    mkdir layout
    tar -xf rules.tar -C layout
    ```
@@ -62,5 +64,12 @@ Do this when several people must get the same rules. The rules go into an OCI ar
    cat digest.txt
    ```
 
-Give the people who need the rules the name of the repository and this digest. They follow
+6. If people must be able to check who published the rules, sign the artifact with `cosign` and your private key. Put in your digest:
+
+   ```sh
+   cosign sign --key org.key --new-bundle-format=false --use-signing-config=false --tlog-upload=false \
+     registry.example/team/rules@sha256:787adc4a4113a971b4c114e14d2960872252d939f6014331b61f612f02badabf
+   ```
+
+Give the people who need the rules the public key, if you signed, and the name of the repository and this digest. They follow
 [how to use the rules of an organization](use-organization-rules.md). After each change of a rule, publish again and give them the new digest.

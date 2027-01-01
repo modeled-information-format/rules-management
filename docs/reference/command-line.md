@@ -159,7 +159,8 @@ A path that starts with `~/` is in the home folder. One that starts with `./` or
 `key`, `auth_file` and `policy`.
 
 An artifact has at most 10,000 files and 64 MiB. In it, other files than `.md` and hidden ones are ignored, and a link is an error. An artifact from a registry is fetched with the program
-`skopeo` when it is first needed, and then kept. If one layer cannot be read, the program gives no rules at all.
+`skopeo` when it is first needed, and then kept. `skopeo` checks a signature or a policy only during the fetch. A change of the file in `key` or `registry.policy` leads to a new fetch. A change of the policy of
+the system, or of a file that a policy names, does not: delete the cache folder after it. If one layer cannot be read, the program gives no rules at all.
 
 ## Exit codes
 

@@ -81,6 +81,12 @@ Copy the artifact to a folder while you have a network:
 skopeo copy docker://registry.example/team/rules@sha256:787adc4a4113a971b4c114e14d2960872252d939f6014331b61f612f02badabf oci:"$HOME/example-org"
 ```
 
+If your table has a `key`, the folder must hold the signature too. Use `cosign` in place of `skopeo`:
+
+```sh
+cosign save --dir "$HOME/example-org" registry.example/team/rules@sha256:787adc4a4113a971b4c114e14d2960872252d939f6014331b61f612f02badabf
+```
+
 Then name the folder in place of the registry, with the same digest:
 
 ```toml

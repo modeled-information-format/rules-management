@@ -27,3 +27,14 @@ pub trait Artifacts {
     /// Returns an error if one of them cannot be used. None is left out in silence.
     fn read(&self, file: &UserFile, folders: &Folders) -> Result<Vec<Artifact>, EngineError>;
 }
+
+/// Reads no artifact, for work that needs the settings and no rules. Sources that are found with it
+/// must never be assembled.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NotRead;
+
+impl Artifacts for NotRead {
+    fn read(&self, _: &UserFile, _: &Folders) -> Result<Vec<Artifact>, EngineError> {
+        Ok(Vec::new())
+    }
+}

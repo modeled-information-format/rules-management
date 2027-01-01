@@ -177,6 +177,7 @@ version = "0.1.0"
 
 [workspace.dependencies.rules-management-engine]
 path = "crates/rules-management-engine"
+version = "0.1.0"
 
 [workspace.dependencies.rules-management-mounts]
 path = "crates/rules-management-mounts"

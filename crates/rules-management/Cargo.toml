@@ -34,7 +34,8 @@ resources = ["content", "dep:rules-management-custom", "mcpref-server/resources"
 input = ["tools", "mcpref-server/input"]
 # Turned on by each feature that reads files. It serves nothing by itself.
 content = ["mcpref-server/content"]
-content-oci = ["content", "mcpref-server/content-oci"]
+# The crate for organization layers can fetch, so the mounts of the server can too.
+content-oci = ["content", "mcpref-server/content-oci-fetch"]
 
 [lints]
 workspace = true

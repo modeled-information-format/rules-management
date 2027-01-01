@@ -152,6 +152,41 @@ mod organization {
     }
 
     #[test]
+    fn a_hook_that_needs_no_rules_fetches_nothing() {
+        let place = Place::new("hooks");
+        place.mount(SOURCE, "");
+        place.skopeo("exit 1");
+        write(&place.project.join("message"), "feat: a start\n");
+        let quiet = |arguments: &[&str]| {
+            let output = place.run(arguments);
+            assert!(output.status.success() && output.stderr.is_empty());
+        };
+        quiet(&["record", "message"]);
+        quiet(&["record-commit"]);
+        let begin = ["init", "-q"];
+        let commit = [
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "a\n\nAI-Rules: sha256:0",
+        ];
+        for arguments in [&begin[..], &commit[..]] {
+            let status = Command::new("git")
+                .args(["-c", "user.name=Ana", "-c", "user.email=ana@example.com"])
+                .args(arguments)
+                .current_dir(&place.project)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .status();
+            assert!(status.unwrap().success());
+        }
+        quiet(&["record-commit", "--git-trailer"]);
+        let log = place.home.join(".local/state/rules-management/audit.jsonl");
+        assert!(fs::read_to_string(log).unwrap().contains("sha256:0"));
+        assert_eq!(place.fetches(), 0);
+    }
+
+    #[test]
     fn no_command_changes_the_artifact() {
         let place = Place::new("unchanged");
         place.mount("~/layout", "");
