@@ -90,6 +90,10 @@ Your rule is in the text:
 ## Rules (binding)
 
 - When writing documentation, the assistant shall use plain words. `docs.plain-words`, project
+
+  # Plain words
+
+  More people understand plain words.
 ```
 
 ## Write a rule for some projects only

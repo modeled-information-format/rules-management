@@ -69,7 +69,8 @@ The file is [`ontologies/ai-rules.ontology.yaml`](../../../ontologies/ai-rules.o
 | `ai-rule-waiver` | Rulebound: rule, reason, owner, expiry | `projects` is **our addition** |
 | `risk-scale` | Owner | **Our proposal**, as a document |
 
-There is no strength field: the type says whether an entry is binding. The reason for an entry is the body of its document.
+There is no strength field: the type says whether an entry is binding. The reason for an entry is the body of its document, and it is
+part of the assembled text.
 
 **Tested** with `mif-cli` 0.22.0 and `ontology check --strict`: five example documents pass, and eleven broken ones are
 refused, among them a misspelled category and a locked preference. `mif-cli validate` alone does not find these faults, so
@@ -125,7 +126,8 @@ If one layer cannot be read, there are no rules at all: a set without a locked r
 4. If a lock holds, use that rule. If not, use the nearest entry, unless the project excludes it. (2.4, 2.5, 3.1)
 5. Match the winner's categories. A category gives *yes*, *no* or *unknown*. One *no* leaves the entry out. Otherwise one
    *unknown* makes it undecided. (4.2 to 4.6)
-6. Write the text in the order of `rule_id`. (5.3 to 5.5)
+6. Write the text in the order of `rule_id`. Below the line of each entry stands the body of its document, indented by two spaces,
+   so that it is part of the item and cannot pass for a heading or an entry. (5.3 to 5.5)
 
 Layers come before categories. So when a project replaces a rule with one for other categories, the farther rule does not come back.
 A waiver counts through the end of its last day in UTC.
@@ -141,6 +143,8 @@ Project rules: origin/main at 1a2b3c4, 2026-12-31.
 ## Rules (binding)
 
 - The assistant shall not force-push. `git.no-force-push`, example-org, locked
+
+  A force-push can erase commits that other people rely on.
 
 ## Preferences (not binding)
 
@@ -370,3 +374,4 @@ tests that a held lock always wins. A real Claude Code session tests the hook an
 | D62 | An artifact without a document, or one that cannot be read, stops the assembly | Derived from D17: nothing is left out in silence |
 | D63 | The user's own file allows the registry that it names | Derived from 2.3: nobody else can write there |
 | D64 | Only a build with the feature `content-oci` can read organization layers. Another one refuses a user's file with `[[mount]]` | Derived from D17, and from the template's check that no other build holds code that reads archives |
+| D65 | The assembled text holds the body of each entry below its statement, indented | Owner, 2027-01-01 |

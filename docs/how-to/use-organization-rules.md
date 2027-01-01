@@ -65,7 +65,7 @@ Do this when your organization publishes rules, and you want them in every proje
    rules-management show
    ```
 
-   The rules of the organization have its name:
+   The rules of the organization have its name. The body of each file follows its line, indented:
 
    ```text
    - The assistant shall not force-push. `git.no-force-push`, example-org, locked

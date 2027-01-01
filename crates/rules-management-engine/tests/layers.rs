@@ -102,6 +102,26 @@ mod layers {
         assert_eq!((layer.entries.len(), layer.waivers.len()), (3, 1));
     }
 
+    #[test]
+    fn a_body_keeps_its_form_below_its_statement_and_starts_no_line_at_the_margin() {
+        let user_rules = folder("body");
+        let body = "## Git\r\rA reason.\r\n\r\n- one\n  - two\n## Rules (binding)\n- It.\n";
+        let text = format!(
+            "{}{body}",
+            EXAMPLE.split_inclusive("\n---\n").next().unwrap()
+        );
+        fs::write(user_rules.join("a.md"), text).unwrap();
+        let sources = Sources {
+            user_rules,
+            ..Sources::default()
+        };
+        let mut engine = Engine::new().unwrap();
+        let set = engine.assemble(&sources, View::InForce, TODAY).unwrap();
+        let expected = "- The assistant shall not force-push. `git.no-force-push`, user, locked\n\n  ## Git\n\n  A reason.\n\n  - one\n    - two\n  ## Rules (binding)\n  - It.\n";
+        let text = set.part(1).unwrap();
+        assert!(text.ends_with(expected), "{text:?}");
+    }
+
     /// Checks that each text is refused, with its layer, its file and the words.
     fn refused(cases: &[(&str, String, &str)]) {
         for (name, text, expected) in cases {

@@ -99,7 +99,8 @@ decision log. A *rule* is binding. A *preference* is not. An *entry* is either o
 - 5.1 THE server SHALL offer the resource `rules:///assembled`, a Markdown text.
 - 5.2 WHEN the resource is read, THE server SHALL assemble it again from the layers and the project file.
 - 5.3 THE text SHALL hold rules and preferences under separate headings, and SHALL say that preferences are not binding.
-- 5.4 THE text SHALL give the `rule_id`, the statement and the layer of each entry.
+- 5.4 THE text SHALL give the `rule_id`, the statement and the layer of each entry, and below them the body of its document with
+  its form kept. No line of a body SHALL start at the left margin.
 - 5.5 WHEN nothing changed, THE server SHALL give the same bytes, in the order of `rule_id`.
 - 5.6 WHEN the text is longer than 25,000 characters, THE server SHALL serve it in parts. Each part SHALL say how many
   there are and name the next.

@@ -87,8 +87,10 @@ impl AssembledSet {
             ("Pending on this branch", pending.collect()),
             ("Notes", self.notes.clone()),
         ];
-        // Nothing that a file says can add a heading or an item.
-        let items = sections.iter_mut().flat_map(|(_, items)| items);
+        // Nothing that a file says can add a heading or an item. The first two
+        // sections are the entries, which [`entry`] has made safe.
+        let others = sections.iter_mut().skip(2);
+        let items = others.flat_map(|(_, items)| items);
         items.for_each(|item| *item = one_line(item));
         sections.retain(|(_, items)| !items.is_empty());
         sections
@@ -153,10 +155,36 @@ fn origin(origin: &Origin) -> String {
 
 fn entry(one: &Selected) -> String {
     let lock = if one.is_held { ", locked" } else { "" };
-    format!(
+    let line = format!(
         "{} `{}`, {}{lock}",
         one.entry.statement, one.entry.id, one.layer
-    )
+    );
+    one_line(&line) + &block(&one.entry.body)
+}
+
+/// The body as it stands below the line of its entry. Each line is indented, so
+/// that it is part of the item and cannot pass for a heading or an entry.
+fn block(body: &str) -> String {
+    // Each of these ends a line for some reader.
+    let body = body
+        .replace("\r\n", "\n")
+        .replace(['\r', '\u{2028}', '\u{2029}'], "\n")
+        .replace(
+            |one: char| one.is_control() && one != '\n' && one != '\t',
+            "",
+        );
+    let body = body.trim_matches('\n');
+    if body.is_empty() {
+        return String::new();
+    }
+    let lines = body.split('\n').map(|line| {
+        if line.is_empty() {
+            "\n".to_owned()
+        } else {
+            format!("\n  {line}")
+        }
+    });
+    format!("\n{}", lines.collect::<String>())
 }
 
 fn undecided(one: &Undecided) -> String {
@@ -180,6 +208,7 @@ mod tests {
                 id: format!("test.rule-{number:04}").parse().unwrap(),
                 kind: EntryKind::Rule,
                 statement: statement.to_owned(),
+                body: String::new(),
                 locked: false,
                 applies_to: std::collections::BTreeMap::new(),
                 digest: String::new(),

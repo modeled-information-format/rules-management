@@ -57,6 +57,7 @@ impl Checker {
         let mut document = document(&record);
         if let Ok(Document::Entry(entry) | Document::Unused(entry, _)) = &mut document {
             entry.digest = of_document(content);
+            body.trim_end().clone_into(&mut entry.body);
         }
         if faults.is_empty() {
             return document.map_err(|unfit| match unfit {
