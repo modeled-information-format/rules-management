@@ -1,0 +1,56 @@
+---
+title: rules-management
+description: "Rules and preferences for AI assistants, each one statement in one MIF document, assembled for each project and served over MCP."
+template: splash
+hero:
+  tagline: Write each rule once. Give every AI assistant the rules that fit the project it works in.
+  actions:
+    - text: Read the demonstration
+      link: /rules-management/demonstration/
+      icon: right-arrow
+      variant: primary
+    - text: GitHub
+      link: https://github.com/modeled-information-format/rules-management
+      icon: external
+      variant: minimal
+    - text: MIF home
+      link: https://mif-spec.dev/
+      icon: external
+      variant: minimal
+    - text: Specification
+      link: https://mif-spec.dev/introduction/
+      icon: external
+      variant: minimal
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+`rules-management` keeps each rule or preference for an AI assistant as one statement in one
+[Modeled Information Format (MIF)](https://mif-spec.dev) document. It picks those that fit a project,
+combines them from layers, gives one text, and serves that text over the Model Context Protocol (MCP).
+Nothing has been released yet: you build it from the source.
+
+## Start here
+
+<CardGrid>
+  <LinkCard
+    title="The demonstration"
+    description="The command at work on invented rules. A capture: every result came from the command on the day shown."
+    href="/rules-management/demonstration/"
+  />
+  <LinkCard
+    title="Your first rule"
+    description="Write one rule, see it in force, and let a project decide about a second one."
+    href="/rules-management/tutorials/first-rule/"
+  />
+  <LinkCard
+    title="Connect Claude Code"
+    description="Add the server and the session start hook."
+    href="/rules-management/how-to/connect-claude-code/"
+  />
+  <LinkCard
+    title="Command line"
+    description="Commands, options, files and exit codes."
+    href="/rules-management/reference/command-line/"
+  />
+</CardGrid>

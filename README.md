@@ -1,3 +1,8 @@
+<p align="center">
+  <img src=".github/social-preview.png" width="860"
+       alt="rules-management: rules for AI assistants as MIF documents. The line Written once. Fitted to each project. above five commands: check, show, hook, record, stdio. Above them, the chevron-M mark.">
+</p>
+
 # rules-management
 
 Keeps rules and preferences for AI assistants, each one statement in one [MIF](https://mif-spec.dev) document. It picks those that fit a
@@ -5,7 +10,9 @@ project, combines them from layers, and gives one text.
 
 It serves that text to AI assistants over the Model Context Protocol (MCP).
 
-**State:** the server and the commands work. Nothing is published.
+**State:** the server and the commands work. Nothing is released yet: you build it from the source.
+
+**Site:** [mif-spec.dev/rules-management](https://mif-spec.dev/rules-management/)
 
 | Command | Does |
 |---|---|

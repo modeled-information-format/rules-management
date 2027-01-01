@@ -25,6 +25,12 @@ They run `just check` before each commit and each merge. Nothing runs at a push:
 If you already have a global hooks folder, each hook here runs your global hook of the same name first. A global
 hook of another name, such as `pre-push`, no longer runs in this clone.
 
+## Build the documentation site
+
+`just site` builds the site in `site/` from the pages in `docs/`, writes the demonstration from what the command prints,
+and checks every internal link. It needs Node 22.12 or later. It fails if the command no longer does what the
+demonstration says. A push to `main` deploys the site to [mif-spec.dev/rules-management](https://mif-spec.dev/rules-management/).
+
 ## Make a change
 
 1. Branch from `main`. Never commit to `main`.
