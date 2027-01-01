@@ -1,0 +1,10 @@
+[project]
+id = "example-mirror"
+languages = ["Rust"]
+technologies = ["git", "mif", "lsp", "diataxis"]
+forms = ["standalone/backend"]
+domains = []
+risk_tier = "elevated"
+
+[rules]
+exclude = ["git.rules"]

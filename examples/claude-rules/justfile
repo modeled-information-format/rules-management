@@ -1,0 +1,82 @@
+# Builds the organization rules into an OCI artifact, and runs all three layers together.
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+name := "claude-rules"
+version := "0.1.0"
+here := justfile_directory()
+# The OCI layout folder that `build` makes
+layout := here / "build/layout"
+# The user's file that mounts it, for the example only
+config := here / "build/config"
+# Set RULES_MANAGEMENT to use an installed program in place of a build from this repository
+program := env("RULES_MANAGEMENT", "cargo run --quiet --locked --manifest-path " + quote(here / "../../Cargo.toml") + " -p rules-management --")
+
+# List recipes
+default:
+    @just --list
+
+# Check the organization documents before they are built into the artifact
+check:
+    @tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT; \
+    mkdir -p "$tmp/data/rules-management" "$tmp/project"; \
+    cp -R organization/rules "$tmp/data/rules-management/rules"; \
+    XDG_DATA_HOME="$tmp/data" XDG_CONFIG_HOME="$tmp/config" {{program}} check --project "$tmp/project" --format pretty
+
+# Build the artifact: the layout folder, its archive, manifest and digest, and the mount table
+build: check
+    rm -rf build
+    mkdir -p build/layout build/config/rules-management
+    SOURCE_DATE_EPOCH=0 docker buildx build \
+        --platform linux/amd64 --provenance=false --sbom=false \
+        --annotation 'org.opencontainers.image.title={{name}}' \
+        --annotation 'org.opencontainers.image.version={{version}}' \
+        --annotation 'org.opencontainers.image.description=Rules for AI assistants, as MIF documents' \
+        --output type=oci,dest=build/rules.tar,rewrite-timestamp=true \
+        .
+    tar -xf build/rules.tar -C build/layout
+    node -p 'require("./build/layout/index.json").manifests[0].digest' > build/digest.txt
+    cp "build/layout/blobs/sha256/$(cut -d: -f2 build/digest.txt)" build/manifest.json
+    just table > build/config/rules-management/config.toml
+    @echo "Built {{name}} {{version}}: $(cat build/digest.txt)"
+
+# Print the table that mounts the built layout folder
+mount: built
+    @just table
+
+# Build from the files as they are now, so that no old artifact is shown
+[private]
+built:
+    @just build >&2
+
+[private]
+table:
+    @printf '[[mount]]\ntype = "oci"\nsource = "%s@%s"\ndomain = "%s"\npath = "rules"\n' \
+        '{{layout}}' "$(cat build/digest.txt)" '{{name}}'
+
+# Print the rules of a project, with all three layers: `project` or `mirror`
+show project="project": built
+    @XDG_CONFIG_HOME='{{config}}' XDG_DATA_HOME='{{here}}/user' {{program}} show --project '{{here}}/{{project}}'
+
+# Build, then check what each project gets
+verify:
+    @text="$(just show project)"; mirror="$(just show mirror)"; \
+    expect() { grep -qF -- "$2" <<<"$1" || { echo "missing: $2"; exit 1; }; }; \
+    expect "$text" '0 undecided'; \
+    expect "$text" '`git.rules`, {{name}}, locked'; \
+    expect "$text" '`rust.no-unwrap`, project'; \
+    expect "$text" '`writing.short-sentences`, user'; \
+    expect "$mirror" 'lifts its lock on `git.rules`'; \
+    ! grep -qF '`git.rules`, {{name}}' <<<"$mirror"; \
+    documents="$(grep -rl 'entity_type: ai-rule$' organization/rules | wc -l | tr -d ' ')"; \
+    locked="$(grep -c '{{name}}, locked$' <<<"$text")"; \
+    test "$locked" -eq "$documents"; \
+    echo "project: $(sed -n 3p <<<"$text")"; \
+    echo "mirror:  $(sed -n 3p <<<"$mirror")"
+
+# Push the built layout to a registry, such as `just push registry.example/team/rules`
+push repository:
+    skopeo copy --digestfile build/pushed-digest.txt 'oci:{{layout}}' 'docker://{{repository}}:{{version}}'
+
+# Delete what `build` made
+clean:
+    rm -rf build
