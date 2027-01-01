@@ -7,6 +7,7 @@ use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use rules_management_engine::{AuditLog, Engine, EngineError, Folders, NewCommit, Sources, View};
+use rules_management_mounts::OciArtifacts;
 use serde_json::json;
 
 use crate::args::{Format, LogArgs, SourceArgs};
@@ -40,15 +41,17 @@ fn today() -> Date {
     TimeZone::UTC.to_datetime(Timestamp::now()).date()
 }
 
-fn sources(args: &SourceArgs) -> Result<Sources, EngineError> {
+fn sources(engine: &mut Engine, args: &SourceArgs) -> Result<Sources, EngineError> {
     let folders = Folders::new(|name| std::env::var_os(name));
     let here = std::env::current_dir().map_err(|source| unreadable(Path::new("."), source))?;
-    Sources::find(&folders, &here, &args.choices())
+    Sources::find(engine, &OciArtifacts, &folders, &here, &args.choices())
 }
 
 /// Checks every source.
 pub fn check(args: &SourceArgs, format: Option<Format>) -> Result<Output, EngineError> {
-    let faults = Engine::new()?.check(&sources(args)?)?;
+    let mut engine = Engine::new()?;
+    let sources = sources(&mut engine, args)?;
+    let faults = engine.check(&sources)?;
     let text = match by_terminal(format) {
         Format::Json => to_json(&json!({ "faults": faults })),
         Format::Pretty if faults.is_empty() => "No faults.\n".to_owned(),
@@ -73,7 +76,9 @@ pub fn show(
     } else {
         View::InForce
     };
-    let set = Engine::new()?.assemble(&sources(args)?, view, today())?;
+    let mut engine = Engine::new()?;
+    let sources = sources(&mut engine, args)?;
+    let set = engine.assemble(&sources, view, today())?;
     let text = set.part(part)?;
     let text = match format {
         Some(Format::Json) => {
@@ -89,7 +94,8 @@ pub fn show(
 
 /// Adds the trailer to the message of the commit that Git is making.
 pub fn record(args: &SourceArgs, log: LogArgs, message: PathBuf) -> Result<(), EngineError> {
-    let sources = sources(args)?;
+    let mut engine = Engine::new()?;
+    let sources = sources(&mut engine, args)?;
     let commit = NewCommit {
         message,
         // Git makes a commit of some files from an index of its own.
@@ -98,12 +104,12 @@ pub fn record(args: &SourceArgs, log: LogArgs, message: PathBuf) -> Result<(), E
         // Git tells a hook in this way that it opens no editor.
         is_edited: std::env::var_os("GIT_EDITOR").is_none_or(|editor| editor != ":"),
     };
-    Engine::new()?.record(&sources, &commit, &audit_log(log)?)
+    engine.record(&sources, &commit, &audit_log(log)?)
 }
 
 /// Writes the ID of the last commit to the audit log.
 pub fn record_commit(args: &SourceArgs, log: LogArgs) -> Result<(), EngineError> {
-    let sources = sources(args)?;
+    let sources = sources(&mut Engine::new()?, args)?;
     Engine::record_commit(&sources, &absolute(Path::new("."))?, &audit_log(log)?)
 }
 

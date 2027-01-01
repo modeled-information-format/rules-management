@@ -229,7 +229,12 @@ mod commands {
         assert!(found["detail"].as_str().unwrap().contains("trunks"));
         place.user_file("layers = [\"example-org\"]\n");
         let found = problem(&place.run(&["show"]));
-        assert!(found["detail"].as_str().unwrap().contains("example-org"));
+        assert!(
+            found["detail"]
+                .as_str()
+                .unwrap()
+                .contains("unknown field `layers`")
+        );
     }
 
     #[test]
@@ -836,7 +841,7 @@ mod commands {
         let other = whole_trailer(&place, &["-m", "two"]);
         assert_ne!(digest(&other), digest(&value));
         let text = fs::read_to_string(place.home.join(LOG)).unwrap();
-        assert!(!text.contains("for Ana alone"));
+        assert!(!text.contains("for Ana alone") && !text.contains("under 25 words"));
     }
 
     /// The digest of a file in the project, from a tool that is not this program.

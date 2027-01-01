@@ -8,6 +8,7 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use mcpref_tools::ToolError;
 use rules_management_engine::{Choices, Engine, EngineError, Folders, Sources};
+use rules_management_mounts::OciArtifacts;
 
 /// A tool is made before the options are read, and cannot be given them. One program serves one project.
 static CHOICES: OnceLock<Choices> = OnceLock::new();
@@ -42,7 +43,7 @@ impl Work {
 
 impl Place {
     /// Finds the sources again for each call, because the user's file can change.
-    fn sources(self) -> Result<Sources, EngineError> {
+    fn sources(self, engine: &mut Engine) -> Result<Sources, EngineError> {
         if self == Self::StandIn {
             return Ok(Sources {
                 project: Some(std::env::temp_dir()),
@@ -57,7 +58,7 @@ impl Place {
             source,
         })?;
         let folders = Folders::new(|name| std::env::var_os(name));
-        Sources::find(&folders, &here, choices)
+        Sources::find(engine, &OciArtifacts, &folders, &here, choices)
     }
 
     /// Runs the engine on a thread of its own, because it reads files and can start `git`.
@@ -66,9 +67,11 @@ impl Place {
         work: impl FnOnce(&mut Work) -> Result<T, EngineError> + Send + 'static,
     ) -> Result<T, Failure> {
         let task = move || {
+            let mut engine = Engine::new()?;
+            let sources = self.sources(&mut engine)?;
             let mut all = Work {
-                engine: Engine::new()?,
-                sources: self.sources()?,
+                engine,
+                sources,
                 now: Timestamp::now(),
             };
             work(&mut all)

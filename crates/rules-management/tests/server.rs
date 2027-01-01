@@ -1,6 +1,9 @@
 //! The server as a client sees it, over standard input and output.
 
 #[cfg(test)]
+mod layout;
+
+#[cfg(test)]
 mod server {
     use std::fs;
     use std::io::{BufRead, BufReader, Write};
@@ -66,21 +69,14 @@ mod server {
 
         fn serve_in(&self, folder: &Path, arguments: &[&str]) -> Client {
             let audit = self.home.join("audit.jsonl");
-            let mut command = Command::new(env!("CARGO_BIN_EXE_rules-management"));
-            command.args([
-                "stdio",
-                "--log-level",
-                "off",
-                "--allow-writes",
-                "--audit-file",
-            ]);
-            command.arg(audit).args(arguments).current_dir(folder);
-            command
-                .env("HOME", &self.home)
-                .env("GIT_CONFIG_GLOBAL", "/dev/null");
-            for name in ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"] {
-                command.env_remove(name);
-            }
+            let writes = ["--allow-writes", "--audit-file", audit.to_str().unwrap()];
+            self.start(folder, &[&writes, arguments].concat())
+        }
+
+        fn start(&self, folder: &Path, arguments: &[&str]) -> Client {
+            let mut command = self.command(folder);
+            command.args(["stdio", "--log-level", "off"]);
+            command.args(arguments);
             let pipes = command.stdin(Stdio::piped()).stdout(Stdio::piped());
             let mut child = pipes.spawn().unwrap();
             Client {
@@ -88,6 +84,18 @@ mod server {
                 output: BufReader::new(child.stdout.take().unwrap()),
                 child,
             }
+        }
+
+        fn command(&self, folder: &Path) -> Command {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_rules-management"));
+            command.current_dir(folder);
+            command
+                .env("HOME", &self.home)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null");
+            for name in ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"] {
+                command.env_remove(name);
+            }
+            command
         }
     }
 
@@ -191,6 +199,48 @@ mod server {
             "statement": statement,
             "reason": "They are easier to review.",
         }}})
+    }
+
+    #[test]
+    fn a_rule_of_an_organization_is_served_and_no_tool_can_change_it() {
+        let place = Place::new("organization");
+        let locked = include_str!("../../../examples/rules/git.no-force-push.md");
+        let folder = place.home.join("layout");
+        let digest = crate::layout::layout(&folder, &[("git.no-force-push.md", locked)]);
+        let mount = format!(
+            "[[mount]]\ntype = \"oci\"\nsource = \"~/layout@{digest}\"\ndomain = \"example-org\"\n"
+        );
+        write(&place.home.join(FILE), &mount);
+        let mut client = place.serve();
+        let rule = "`git.no-force-push`, example-org, locked";
+        assert!(client.assembled().contains(rule));
+        let mut change = save("The assistant shall keep each commit small.");
+        change["layer"] = json!("example-org");
+        let answer = client.call("rules_save_entry", &change);
+        assert!(answer["result"]["inputRequests"].is_null(), "{answer}");
+        assert!(client.assembled().contains(rule));
+    }
+
+    #[test]
+    fn without_the_switch_for_writes_no_tool_that_writes_is_listed() {
+        let place = Place::new("read-only");
+        let names = |client: &mut Client| {
+            let list = client.ask("tools/list", json!({}));
+            let tools = list["result"]["tools"].as_array().unwrap().iter();
+            tools.map(|one| one["name"].clone()).collect::<Vec<_>>()
+        };
+        let mut reads = place.start(&place.project, &[]);
+        assert_eq!(names(&mut reads), ["rules_find_entries"]);
+        assert_eq!(names(&mut place.serve()).len(), 3);
+    }
+
+    #[test]
+    fn the_command_show_prints_what_the_server_serves() {
+        let place = Place::new("show");
+        place.user("mine.md", PREFERENCE);
+        let served = place.serve().assembled();
+        let output = place.command(&place.project).arg("show").output().unwrap();
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), served);
     }
 
     #[test]

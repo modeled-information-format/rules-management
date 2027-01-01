@@ -45,9 +45,11 @@ jiff.workspace = true
 rules-management-custom = { workspace = true, optional = true }
 mcpref-server.workspace = true
 rules-management-engine.workspace = true
+rules-management-mounts.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+mcpref-content-oci.workspace = true
 mcpref-testkit.workspace = true
 tokio = { workspace = true, features = ["macros"] }

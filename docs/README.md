@@ -7,6 +7,7 @@
 | [Requirements](specs/rules-management/requirements.md) | What the server must do |
 | [Design](specs/rules-management/design.md) | How it does it, and the decision log |
 | [Tasks](specs/rules-management/tasks.md) | The phases and their gates |
+| [Evidence](specs/rules-management/evidence.md) | The tests that show each requirement |
 
 ## Tutorial
 
@@ -21,6 +22,8 @@
 | [Connect Claude Code](how-to/connect-claude-code.md) | The server and the session start hook |
 | [Lock a rule](how-to/lock-a-rule.md) | A rule that no nearer layer can change |
 | [Waive a locked rule](how-to/waive-a-locked-rule.md) | An exception for one project, with a last day |
+| [Publish the rules of an organization](how-to/publish-organization-rules.md) | An OCI artifact with rules, in a registry |
+| [Use the rules of an organization](how-to/use-organization-rules.md) | The artifact in your own file |
 | [Record the rules in each commit](how-to/record-rules-in-commits.md) | The trailer, its Git hooks, and the log of the rules behind it |
 | [Take an update from the template](how-to/update-from-the-template.md) | Newer crates of the template |
 

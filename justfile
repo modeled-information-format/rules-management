@@ -39,35 +39,39 @@ new KIND NAME:
 
 # Runs every test. The examples in the documentation take long to build, so `gate` runs them, as `doc-test`
 test:
-    cargo test -p rules-management -p rules-management-custom -p rules-management-engine -p mcpref-content -p mcpref-content-oci -p mcpref-core -p mcpref-input -p mcpref-resources -p mcpref-stdio -p mcpref-testkit -p mcpref-tools --all-features --lib --bins --tests
+    cargo test -p rules-management -p rules-management-custom -p rules-management-engine -p rules-management-mounts -p mcpref-content -p mcpref-content-oci -p mcpref-core -p mcpref-input -p mcpref-resources -p mcpref-stdio -p mcpref-testkit -p mcpref-tools --all-features --lib --bins --tests
 
 # Run one test by name
 test-single NAME:
-    cargo test -p rules-management -p rules-management-custom -p rules-management-engine -p mcpref-content -p mcpref-content-oci -p mcpref-core -p mcpref-input -p mcpref-resources -p mcpref-stdio -p mcpref-testkit -p mcpref-tools --all-features {{NAME}}
+    cargo test -p rules-management -p rules-management-custom -p rules-management-engine -p rules-management-mounts -p mcpref-content -p mcpref-content-oci -p mcpref-core -p mcpref-input -p mcpref-resources -p mcpref-stdio -p mcpref-testkit -p mcpref-tools --all-features {{NAME}}
 
 # Runs every test, and fails under 90% line coverage. Needs cargo-llvm-cov
 coverage:
-    cargo llvm-cov -p rules-management -p rules-management-custom -p rules-management-engine -p mcpref-content -p mcpref-content-oci -p mcpref-core -p mcpref-input -p mcpref-resources -p mcpref-stdio -p mcpref-testkit -p mcpref-tools --all-features --fail-under-lines 90
+    cargo llvm-cov -p rules-management -p rules-management-custom -p rules-management-engine -p rules-management-mounts -p mcpref-content -p mcpref-content-oci -p mcpref-core -p mcpref-input -p mcpref-resources -p mcpref-stdio -p mcpref-testkit -p mcpref-tools --all-features --fail-under-lines 90
 
 # Only the examples in the documentation. `test` and `coverage` leave them out
 doc-test:
-    cargo test -p rules-management -p rules-management-custom -p rules-management-engine -p mcpref-content -p mcpref-content-oci -p mcpref-core -p mcpref-input -p mcpref-resources -p mcpref-stdio -p mcpref-testkit -p mcpref-tools --all-features --doc
+    cargo test -p rules-management -p rules-management-custom -p rules-management-engine -p rules-management-mounts -p mcpref-content -p mcpref-content-oci -p mcpref-core -p mcpref-input -p mcpref-resources -p mcpref-stdio -p mcpref-testkit -p mcpref-tools --all-features --doc
 
 fmt:
-    cargo fmt -p rules-management -p rules-management-custom -p rules-management-engine
+    cargo fmt -p rules-management -p rules-management-custom -p rules-management-engine -p rules-management-mounts
 
 fmt-check:
-    cargo fmt -p rules-management -p rules-management-custom -p rules-management-engine -- --check
+    cargo fmt -p rules-management -p rules-management-custom -p rules-management-engine -p rules-management-mounts -- --check
 
 lint:
-    cargo clippy -p rules-management -p rules-management-custom -p rules-management-engine -p mcpref-content -p mcpref-content-oci -p mcpref-core -p mcpref-input -p mcpref-resources -p mcpref-stdio -p mcpref-testkit -p mcpref-tools --all-targets --all-features -- -D warnings
+    cargo clippy -p rules-management -p rules-management-custom -p rules-management-engine -p rules-management-mounts -p mcpref-content -p mcpref-content-oci -p mcpref-core -p mcpref-input -p mcpref-resources -p mcpref-stdio -p mcpref-testkit -p mcpref-tools --all-targets --all-features -- -D warnings
 
 doc-build:
-    RUSTDOCFLAGS="-D warnings" cargo doc -p rules-management -p rules-management-custom -p rules-management-engine -p mcpref-content -p mcpref-content-oci -p mcpref-core -p mcpref-input -p mcpref-resources -p mcpref-stdio -p mcpref-testkit -p mcpref-tools --no-deps --all-features
+    RUSTDOCFLAGS="-D warnings" cargo doc -p rules-management -p rules-management-custom -p rules-management-engine -p rules-management-mounts -p mcpref-content -p mcpref-content-oci -p mcpref-core -p mcpref-input -p mcpref-resources -p mcpref-stdio -p mcpref-testkit -p mcpref-tools --no-deps --all-features
 
 # 1,000 documents in less than one second
 speed:
     cargo test --release -p rules-management --test commands -- --ignored --exact commands::a_thousand_documents_take_less_than_a_second
+
+# Print the tests that show each requirement, with their results
+evidence:
+    node scripts/evidence.mjs
 
 # The engine depends on no crate of the template (ADR-005)
 no-template-crate:
@@ -78,7 +82,7 @@ deny:
 
 # Build on the minimum supported Rust version
 msrv:
-    cargo +1.95 check -p rules-management -p rules-management-custom -p rules-management-engine -p mcpref-content -p mcpref-content-oci -p mcpref-core -p mcpref-input -p mcpref-resources -p mcpref-stdio -p mcpref-testkit -p mcpref-tools --all-features --target-dir "$(scripts/build-folder.sh)/msrv"
+    cargo +1.95 check -p rules-management -p rules-management-custom -p rules-management-engine -p rules-management-mounts -p mcpref-content -p mcpref-content-oci -p mcpref-core -p mcpref-input -p mcpref-resources -p mcpref-stdio -p mcpref-testkit -p mcpref-tools --all-features --target-dir "$(scripts/build-folder.sh)/msrv"
 
 # Workflows, action pins, the Git hooks, and shell scripts
 scripts-lint:

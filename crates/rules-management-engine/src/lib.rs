@@ -1,6 +1,7 @@
 //! Loads rules and preferences for AI assistants from layers, and assembles the
 //! set that fits a project.
 
+mod artifact;
 mod assembly;
 mod categories;
 mod checker;
@@ -24,9 +25,10 @@ mod text;
 mod trailer;
 mod write;
 
+pub use artifact::{Artifact, Artifacts};
 pub use assembly::{AssembledSet, Explained, Origin, Selected, Undecided, Use};
 pub use categories::{Categories, Category};
-pub use config::{GitChoices, GitSettings, UserFile};
+pub use config::{GitChoices, GitSettings, MountTable, RegistryFiles, UserFile};
 pub use document::{Entry, EntryKind, RuleId, RuleIdError, Waiver};
 pub use engine::{Choices, Engine, Sources, View};
 pub use error::{EngineError, PROBLEM_BASE};

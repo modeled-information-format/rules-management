@@ -38,11 +38,27 @@ pub enum EngineError {
         /// What is wrong.
         message: String,
     },
-    /// The user's file names organization layers, which cannot be read yet.
-    #[error("the user's file names organization layers, which this version cannot read: {names}")]
-    OrganizationLayers {
-        /// The names.
-        names: String,
+    /// The user's file names organization layers in a way that cannot be used.
+    #[error("the organization layers in the user's file cannot be used: {}", .faults.join("; "))]
+    Mounts {
+        /// What is wrong with each mount.
+        faults: Vec<String>,
+    },
+    /// The artifact of an organization layer is not there, or is not what its digest names.
+    #[error("the artifact of the organization layer '{name}' cannot be used: {reason}")]
+    Artifact {
+        /// The layer.
+        name: String,
+        /// What is wrong.
+        reason: String,
+    },
+    /// The artifact of an organization layer could not be fetched.
+    #[error("the artifact of the organization layer '{name}' could not be fetched: {reason}")]
+    Fetch {
+        /// The layer.
+        name: String,
+        /// What is wrong.
+        reason: String,
     },
     /// An organization layer has no name, or one that another layer has.
     #[error("an organization layer cannot have the name '{name}': it is empty or taken")]
@@ -165,11 +181,18 @@ impl EngineError {
             ),
             Self::Read { .. } => ("file-unreadable", "A file cannot be read", 500, 4),
             Self::UserFile { .. } => ("user-file-invalid", "The user's file is not valid", 400, 4),
-            Self::OrganizationLayers { .. } => (
-                "organization-layers-unavailable",
-                "Organization layers cannot be read yet",
-                501,
+            Self::Mounts { .. } => (
+                "organization-layers-invalid",
+                "The organization layers are not named correctly",
+                400,
                 4,
+            ),
+            Self::Artifact { .. } => ("artifact-refused", "An artifact was refused", 422, 4),
+            Self::Fetch { .. } => (
+                "artifact-not-fetched",
+                "An artifact was not fetched",
+                502,
+                5,
             ),
             Self::LayerName { .. } => {
                 ("layer-name-invalid", "The name of a layer is taken", 400, 4)
@@ -202,8 +225,12 @@ impl EngineError {
             Self::ProjectFolder { .. } => "name a folder that exists with --project",
             Self::Read { .. } => "check that the path exists and that you may read it",
             Self::UserFile { .. } => "correct the file, or remove the line",
-            Self::OrganizationLayers { .. } => {
-                "remove 'layers' from the user's file until a version can read them"
+            Self::Mounts { .. } => "correct each [[mount]] table in the user's file",
+            Self::Artifact { .. } => {
+                "correct the [[mount]] table of the layer in the user's file, or get the artifact again"
+            },
+            Self::Fetch { .. } => {
+                "check the network, skopeo, and the [registry] table in the user's file, or copy the artifact to a folder and name that"
             },
             Self::LayerName { .. } => {
                 "choose a name that no other layer has, and not 'user' or 'project'"

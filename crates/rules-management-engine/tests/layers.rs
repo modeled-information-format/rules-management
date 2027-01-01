@@ -6,7 +6,7 @@ mod layers {
     use std::path::{Path, PathBuf};
 
     use jiff::civil::{Date, date};
-    use rules_management_engine::{Engine, EngineError, Sources, View};
+    use rules_management_engine::{Artifact, Engine, EngineError, Sources, View};
 
     const TODAY: Date = date(2026, 12, 31);
     const EXAMPLE: &str = include_str!("../../../examples/rules/git.no-force-push.md");
@@ -21,6 +21,25 @@ mod layers {
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(&folder).unwrap();
         folder
+    }
+
+    /// An artifact with the files of a folder.
+    fn artifact(name: &str, folder: &Path) -> Artifact {
+        let files = fs::read_dir(folder).unwrap().map(|one| one.unwrap().path());
+        let mut documents: Vec<_> = files
+            .map(|path| {
+                let content = fs::read(&path).unwrap();
+                let name = path.file_name().unwrap().to_string_lossy();
+                (name.into_owned(), content)
+            })
+            .collect();
+        documents.sort();
+        Artifact {
+            name: name.to_owned(),
+            digest: format!("sha256:{}", "0".repeat(64)),
+            documents,
+            refused: Vec::new(),
+        }
     }
 
     /// The faults of a user layer with these files.
@@ -45,7 +64,7 @@ mod layers {
     fn an_organization_a_user_and_a_project_give_the_expected_text() {
         let mut engine = Engine::new().unwrap();
         let organization = engine
-            .organization_layer("example-org", &gate().join("organization"))
+            .organization_layer(artifact("example-org", &gate().join("organization")))
             .unwrap();
         let sources = Sources {
             organization: vec![organization],
@@ -77,7 +96,7 @@ mod layers {
         let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/rules");
         let layer = Engine::new()
             .unwrap()
-            .organization_layer("example-org", &examples)
+            .organization_layer(artifact("example-org", &examples))
             .unwrap();
         assert_eq!(layer.faults, []);
         assert_eq!((layer.entries.len(), layer.waivers.len()), (3, 1));
@@ -256,7 +275,7 @@ mod layers {
         fs::write(file, "[project]\nid = \"example-mirror\"\n").unwrap();
         let mut engine = Engine::new().unwrap();
         let layer = engine
-            .organization_layer("example-org", &organization)
+            .organization_layer(artifact("example-org", &organization))
             .unwrap();
         let sources = Sources {
             organization: vec![layer],
@@ -274,13 +293,28 @@ mod layers {
     }
 
     #[test]
-    fn an_organization_layer_needs_a_folder_and_a_name_of_its_own() {
+    fn an_organization_layer_needs_a_document_and_a_name_of_its_own() {
         let mut engine = Engine::new().unwrap();
-        let missing = engine.organization_layer("example-org", Path::new("/no/such/folder"));
-        assert!(matches!(missing, Err(EngineError::Read { .. })));
-        for name in ["user", "project"] {
-            let taken = engine.organization_layer(name, &gate().join("user"));
+        let mut empty = artifact("example-org", &folder("no-document"));
+        empty.documents = vec![("README.txt".to_owned(), Vec::new())];
+        empty.refused = vec![(".hidden/a.md".to_owned(), "it is hidden".to_owned())];
+        let found = engine.organization_layer(empty);
+        assert!(matches!(found, Err(EngineError::Artifact { .. })));
+        for name in ["user", "project", ""] {
+            let taken = engine.organization_layer(artifact(name, &gate().join("user")));
             assert!(matches!(taken, Err(EngineError::LayerName { .. })));
+        }
+    }
+
+    #[test]
+    fn what_an_artifact_may_not_hold_is_a_fault_of_the_layer() {
+        let mut engine = Engine::new().unwrap();
+        for path in ["link.md", "../a.md", "/a.md", "rules/../../a.md"] {
+            let mut organization = artifact("example-org", &gate().join("organization"));
+            organization.refused = vec![(path.to_owned(), "it is refused".to_owned())];
+            let layer = engine.organization_layer(organization).unwrap();
+            let faults: Vec<String> = layer.faults.iter().map(ToString::to_string).collect();
+            assert_eq!(faults, [format!("example-org, '{path}': it is refused")]);
         }
     }
 
@@ -293,7 +327,7 @@ mod layers {
         fs::write(user_rules.join("two.md"), scale).unwrap();
         let mut engine = Engine::new().unwrap();
         let layer = engine
-            .organization_layer("example-org", &organization)
+            .organization_layer(artifact("example-org", &organization))
             .unwrap();
         let sources = Sources {
             organization: vec![layer],
@@ -314,7 +348,7 @@ mod layers {
     fn two_projects_get_different_sets_from_the_same_layers() {
         let mut engine = Engine::new().unwrap();
         let organization = engine
-            .organization_layer("example-org", &gate().join("organization"))
+            .organization_layer(artifact("example-org", &gate().join("organization")))
             .unwrap();
         let mut ids = |name: &str, categories: &str| {
             let project = folder(name);
@@ -373,20 +407,16 @@ mod layers {
     #[test]
     fn each_organization_layer_has_a_name_of_its_own() {
         let mut engine = Engine::new().unwrap();
-        for names in [&["one", "one"][..], &[""]] {
-            let mut layers = names.iter();
-            let organization = layers.by_ref().map(|name| {
-                engine
-                    .organization_layer(name, &gate().join("user"))
-                    .unwrap()
-            });
-            let sources = Sources {
-                organization: organization.collect(),
-                user_rules: gate().join("user"),
-                ..Sources::default()
-            };
-            let result = engine.check(&sources);
-            assert!(matches!(result, Err(EngineError::LayerName { .. })));
-        }
+        let mut one = || {
+            let organization = artifact("one", &gate().join("user"));
+            engine.organization_layer(organization).unwrap()
+        };
+        let sources = Sources {
+            organization: vec![one(), one()],
+            user_rules: gate().join("user"),
+            ..Sources::default()
+        };
+        let result = engine.check(&sources);
+        assert!(matches!(result, Err(EngineError::LayerName { .. })));
     }
 }

@@ -88,10 +88,10 @@ tier, and the next read includes the rule that was undecided.
 
 Waits for the mounts of the template's `content-oci`, and for its way to read a mount's files.
 
-- [ ] 5.1 Take the template's update, and check that the interface gives what the design asks for
-- [ ] 5.2 Organization layers from mounts (2.2, 2.3)
-- [ ] 5.3 A how-to page for a layer image
-- [ ] 5.4 One command that prints the evidence for each requirement from a fresh clone
+- [x] 5.1 Take the template's update, and check that the interface gives what the design asks for. It was in the copy of phase 4, `0a86847`
+- [x] 5.2 Organization layers from mounts (2.2, 2.3)
+- [x] 5.3 A how-to page for a layer image
+- [x] 5.4 One command that prints the evidence for each requirement from a fresh clone: `just evidence`
 
 **Gate:** `just gate` passes, and a locked rule from a real artifact holds in a real session.
 

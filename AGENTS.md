@@ -10,7 +10,7 @@ A Model Context Protocol (MCP) server in Rust. Read `README.md`, then `docs/READ
 
 | Path | Holds |
 |---|---|
-| `crates/` | One crate for each feature. A crate whose name starts like `mcpref-core` is the template's. `crates/rules-management` is the program: it holds the name, the features, and the commands. `crates/rules-management-engine` has the rules engine, and depends on no crate of the template. `crates/rules-management-custom` has the resource and the tools |
+| `crates/` | One crate for each feature. A crate whose name starts like `mcpref-core` is the template's. `crates/rules-management` is the program: it holds the name, the features, and the commands. `crates/rules-management-engine` has the rules engine, and depends on no crate of the template. `crates/rules-management-mounts` reads the organization layers from OCI artifacts. `crates/rules-management-custom` has the resource and the tools |
 | `docs/` | How-to and reference pages |
 | `scripts/` | What the task runner and the workflows run |
 

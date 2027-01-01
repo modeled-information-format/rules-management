@@ -24,6 +24,7 @@ members = [
     "crates/mcpref-example",
     "crates/rules-management-custom",
     "crates/rules-management-engine",
+    "crates/rules-management-mounts",
     "crates/mcpref-events-webhook",
     "crates/mcpref-testkit",
     "crates/mcpref-server",
@@ -176,6 +177,9 @@ version = "0.1.0"
 
 [workspace.dependencies.rules-management-engine]
 path = "crates/rules-management-engine"
+
+[workspace.dependencies.rules-management-mounts]
+path = "crates/rules-management-mounts"
 version = "0.1.0"
 
 [workspace.dependencies.mcpref-server]

@@ -1,16 +1,17 @@
 //! Reading every source and assembling the set.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 
+use crate::artifact::{Artifact, Artifacts};
 use crate::assembly::{AssembledSet, Explained, Origin, assemble, explain};
 use crate::checker::Checker;
-use crate::config::{GitChoices, GitSettings, UserFile};
+use crate::config::{GitChoices, GitSettings};
 use crate::error::EngineError;
-use crate::folder::{read_documents, unreadable};
+use crate::folder::{Files, is_document, is_hidden, read_documents, unreadable};
 use crate::folders::Folders;
 use crate::git::{self, Trunk, read_trunk};
 use crate::layer::{Fault, Layer};
@@ -46,17 +47,21 @@ pub struct Choices {
 }
 
 impl Sources {
-    /// Finds the sources from the folder `here`, and reads the user's file.
+    /// Finds the sources from the folder `here`, and reads the user's file and
+    /// the organization layers that it names.
     ///
     /// # Errors
     ///
-    /// Returns an error if the user's file is not valid, or if no folder for the
-    /// user's rules is known.
-    pub fn find(folders: &Folders, here: &Path, choices: &Choices) -> Result<Self, EngineError> {
-        let file = match folders.user_file() {
-            Some(path) => UserFile::read(&path)?,
-            None => UserFile::default(),
-        };
+    /// Returns an error if the user's file is not valid, if an organization
+    /// layer cannot be read, or if no folder for the user's rules is known.
+    pub fn find(
+        engine: &mut Engine,
+        artifacts: &dyn Artifacts,
+        folders: &Folders,
+        here: &Path,
+        choices: &Choices,
+    ) -> Result<Self, EngineError> {
+        let file = folders.read_user_file()?;
         let named = choices.project.as_ref().map(|project| {
             let project = here.join(project);
             std::path::absolute(&project).map_err(|source| unreadable(&project, source))
@@ -65,13 +70,25 @@ impl Sources {
             || folders.project_of(here),
             |named| folders.is_project(&named).then_some(named),
         );
+        let user_rules = folders.user_rules()?;
+        let git = choices.git.clone().over(file.git.clone())?;
+        let organization = artifacts.read(&file, folders)?.into_iter();
+        let organization = organization.map(|one| engine.organization_layer(one));
         Ok(Self {
-            organization: Vec::new(),
-            user_rules: folders.user_rules()?,
+            organization: organization.collect::<Result<_, _>>()?,
+            user_rules,
             project,
-            git: choices.git.clone().over(file.git)?,
+            git,
         })
     }
+}
+
+/// Whether a path in an artifact leads out of it.
+fn leaves(path: &Path) -> bool {
+    path.is_absolute()
+        || path
+            .components()
+            .any(|one| matches!(one, Component::ParentDir | Component::CurDir))
 }
 
 /// Which of the project's files decide.
@@ -111,22 +128,38 @@ impl Engine {
         Ok(Self { checker })
     }
 
-    /// Reads an organization layer from a folder. The faults of its files are in
-    /// the layer.
+    /// Reads an organization layer from the files of its artifact. Files that are
+    /// hidden, or are no documents, are left alone. The faults of the others are
+    /// in the layer.
     ///
     /// # Errors
     ///
     /// Returns [`EngineError::LayerName`] if the name belongs to another layer,
-    /// and [`EngineError::Read`] if the folder cannot be read.
-    pub fn organization_layer(&mut self, name: &str, folder: &Path) -> Result<Layer, EngineError> {
-        if [USER, PROJECT].contains(&name) {
-            let name = name.to_owned();
+    /// and [`EngineError::Artifact`] if there is no document.
+    pub fn organization_layer(&mut self, artifact: Artifact) -> Result<Layer, EngineError> {
+        let Artifact {
+            name,
+            digest,
+            mut documents,
+            mut refused,
+        } = artifact;
+        if ["", USER, PROJECT].contains(&name.as_str()) {
             return Err(EngineError::LayerName { name });
         }
+        documents.retain(|(path, _)| !is_hidden(Path::new(path)) && is_document(Path::new(path)));
+        // A path that leaves the artifact is no hidden file.
+        refused.retain(|(path, _)| leaves(Path::new(path)) || !is_hidden(Path::new(path)));
         // An organization layer that is gone must not look like an empty one.
-        std::fs::read_dir(folder).map_err(|source| unreadable(folder, source))?;
-        let files = read_documents(folder, None)?;
-        Ok(Layer::read(name, files, &mut self.checker))
+        if documents.is_empty() && refused.is_empty() {
+            return Err(EngineError::Artifact {
+                name,
+                reason: "it holds no document at its path".to_owned(),
+            });
+        }
+        let files = Files { documents, refused };
+        let mut layer = Layer::read(&name, files, &mut self.checker);
+        layer.digest = Some(digest);
+        Ok(layer)
     }
 
     /// Every fault of every layer and of the project file, on the trunk and in

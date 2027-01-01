@@ -85,29 +85,36 @@ The program holds the ontology and its two parents, because `mif-rs` contains no
 | User | `$XDG_DATA_HOME/rules-management/rules`, else `~/.local/share/rules-management/rules` | Yes |
 | Project | `.config/rules-management/rules` in the project. With trunk reading on, as it is on the trunk | Yes, in the working folder |
 
-A mount has the template's keys: `type`, `source`, `domain`, `path`, `kind`, `key`. The domain is the name of the layer. The user's
-file `~/.config/rules-management/config.toml` puts the domains in order, farthest first:
+The user's file `~/.config/rules-management/config.toml` has one `[[mount]]` table for each artifact, farthest first. A table has the template's keys
+`type`, `source`, `domain`, `path` and `key`. The domain is the name of the layer. There is no `kind`, because rules are no content that the
+template serves. (2.1 to 2.3)
 
 ```toml
-layers = ["example-org", "example-team"]
+[[mount]]
+type = "oci"
+source = "registry.example/team/rules@sha256:<digest>"
+domain = "example-org"
+path = "rules"
 ```
 
-A project cannot name an organization layer, so a cloned repository cannot bring in a source of its own. (2.3)
+The server, the commands and the Git hooks read the same file, so they cannot have different layers. The template's own options `--mount` and
+`--mounts` serve an artifact as ordinary content and add no rules. A project cannot name an organization layer, so a cloned repository cannot bring in a
+source of its own. (2.3)
 
-### What this project needs from `content-oci`
+### How an artifact is read
 
-The feature is being developed in the template now, and so is the way for another crate to read a mount's files (owner, 2026-12-31). On that
-day its phase 1 was merged: the crate reads a local layout with `Limits::load(folder, digest)`. The mounts of its phase 2 were not on
-any branch yet, and its design and tasks did not mention this need.
+The engine knows no OCI. It has the trait `Artifacts`, and the crate `rules-management-mounts` implements it with the public interface of
+`mcpref-content-oci`: `Mounts::check` for the tables, `Limits::tree` for the files after the digest and the signature were checked, and `Fetch` for a registry.
 
-This project needs three things from its public interface:
+The rules are read again for each request and each commit. So an artifact of a registry is fetched once and kept in
+`~/.cache/rules-management/artifacts/`:
 
-1. The mounts that the operator named, after the feature's own check, each with its domain.
-2. For one mount, its files below `path`, as paths and bytes.
-3. That it gives them only after the digest, and the signature if the mount names a key, were checked. A mount from a registry works in the
-   same way as a local layout.
+- Its digest is checked before it is kept, and again at each read. A damaged copy is fetched again.
+- `skopeo` checks a signature during the fetch, and the copy does not hold it. So the name of the copy is made from the registry, the digest, and the
+  content of the key or of the policy. A copy that was fetched without the key never counts as signed.
+- Nothing is removed by itself, because every project of the user shares the folder.
 
-This project does not copy that code. If the interface that is built differs, this section changes and not the feature.
+If one layer cannot be read, there are no rules at all: a set without a locked rule would look complete.
 
 ## Assembly
 
@@ -357,3 +364,8 @@ tests that a held lock always wins. A real Claude Code session tests the hook an
 | D56 | The command line moved into the program crate of the template, so that there is one program | Derived from 8.1 and 8.2 |
 | D57 | `rules_save_entry` shows the whole entry and asks for a yes or no, and `rules_configure_project` asks one form for all missing categories | Derived from 6.1, 6.5 and 6.7 |
 | D58 | Problems with rules have a page of their own, `rules-errors.md` | Derived: the template tests that `errors.md` lists exactly the problems of its server |
+| D59 | The user's file names each organization layer with a `[[mount]]` table, in the order of the layers. This replaces the list `layers` and the addresses on the command line, and D35 | Owner, 2027-01-01 |
+| D60 | An artifact can come from a folder or from a registry | Owner, 2027-01-01 |
+| D61 | A fetched artifact is kept in the cache folder. Its name there depends on the key or the policy | Derived from D60, 5.2 and 9.1: the rules are read at each request and commit |
+| D62 | An artifact without a document, or one that cannot be read, stops the assembly | Derived from D17: nothing is left out in silence |
+| D63 | The user's own file allows the registry that it names | Derived from 2.3: nobody else can write there |

@@ -43,7 +43,7 @@ decision log. A *rule* is binding. A *preference* is not. An *entry* is either o
 - 2.1 THE server SHALL read layers in this order, farthest first: each organization layer, the user, the project.
 - 2.2 THE server SHALL read an organization layer from an OCI artifact, named in the form of the template's feature
   `content-oci` and pinned by digest.
-- 2.3 THE server SHALL take the list of organization layers only from the command line and the user's file. IF a
+- 2.3 THE server SHALL take the list of organization layers only from the user's file. IF a
   project file names one, THEN THE server SHALL refuse the file.
 - 2.4 WHEN several layers have an active entry with one `rule_id`, THE server SHALL use only the nearest, unless 3.1 applies.
 - 2.5 WHEN the project file excludes a `rule_id`, THE server SHALL leave that entry out, unless 3.1 applies.

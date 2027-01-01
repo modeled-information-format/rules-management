@@ -127,6 +127,7 @@ A value of `HOME` or of an `XDG` variable that is empty or not a full path is ig
 | `~/.config/rules-management/config.toml` | Read | The user's file |
 | `~/.local/share/rules-management/rules/**/*.md` | Read. The tool `rules_save_entry` writes | The user's rules |
 | `~/.local/state/rules-management/audit.jsonl` | Write | The [audit log](rules-audit-log.md) of the trailer |
+| `~/.cache/rules-management/artifacts/` | Write | One copy of each artifact that was fetched from a registry. Each read checks its digest again. The folder can be deleted |
 | `.config/rules-management/config.toml` in the project | Read | The [project file](project-file.md) |
 | `.config/rules-management/rules/**/*.md` in the project | Read | The project's rules |
 
@@ -140,7 +141,25 @@ and hidden ones are ignored. In a project, a link that leads out of it is an err
 | `git.trunk` | Boolean | `false` | As `--git-trunk` |
 | `git.trailer` | Boolean | `false` | As `--git-trailer` |
 | `git.trunk_ref` | String | None | As `--git-trunk-ref` |
-| `layers` | List of names | Empty | Organization layers. This version refuses a list with a name in it |
+| `mount` | List of tables | Empty | The organization layers, farthest first |
+| `registry.auth_file` | Path | None | The file of credentials that `skopeo` gets. This program does not read it |
+| `registry.policy` | Path | The policy of the system | The signature policy that `skopeo` gets for a mount without a `key` |
+
+Each `[[mount]]` table names the OCI artifact of one organization layer:
+
+| Key | Required | Description |
+|---|---|---|
+| `type` | Yes | `oci` |
+| `source` | Yes | A folder with an OCI layout, or a registry with its repository, then `@sha256:` and the digest of the manifest |
+| `domain` | Yes | The name of the layer: 1 to 63 lower-case letters, digits and hyphens. Not `user` or `project` |
+| `path` | No | The folder of the rules in the artifact. Without it, the whole artifact |
+| `key` | No | A file with the public key of a `cosign` signature that the artifact must have |
+
+A path that starts with `~/` is in the home folder. One that starts with `./` or `../` is relative to the user's file, and so is any other relative path of
+`key`, `auth_file` and `policy`.
+
+An artifact has at most 10,000 files and 64 MiB. In it, other files than `.md` and hidden ones are ignored, and a link is an error. An artifact from a registry is fetched with the program
+`skopeo` when it is first needed, and then kept. If one layer cannot be read, the program gives no rules at all.
 
 ## Exit codes
 
@@ -150,7 +169,7 @@ and hidden ones are ignored. In a project, a link that leads out of it is an err
 | 1 | `check` found a fault |
 | 2 | The command line is wrong, or there is no such part |
 | 4 | A file or folder is missing or not valid |
-| 5 | Git failed, or the output could not be written |
+| 5 | Git failed, an artifact could not be fetched, or the output could not be written |
 | 70 | A bug |
 
 Each problem behind the codes 2 to 70 is described in [errors with rules](rules-errors.md), or for `stdio` in [errors of the server](errors.md). Wrong options of the other commands have no page.

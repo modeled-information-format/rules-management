@@ -3,6 +3,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use crate::config::UserFile;
 use crate::error::EngineError;
 
 const TOOL: &str = "rules-management";
@@ -14,11 +15,12 @@ pub struct Folders {
     config: Option<PathBuf>,
     data: Option<PathBuf>,
     state: Option<PathBuf>,
+    cache: Option<PathBuf>,
 }
 
 impl Folders {
-    /// Reads `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` through
-    /// `variable`. One that is empty or relative is ignored.
+    /// Reads `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and
+    /// `XDG_CACHE_HOME` through `variable`. One that is empty or relative is ignored.
     pub fn new(variable: impl Fn(&str) -> Option<OsString>) -> Self {
         let folder = |name: &str| {
             let path = PathBuf::from(variable(name)?);
@@ -30,6 +32,7 @@ impl Folders {
             config: folder("XDG_CONFIG_HOME").or_else(|| in_home(".config")),
             data: folder("XDG_DATA_HOME").or_else(|| in_home(".local/share")),
             state: folder("XDG_STATE_HOME").or_else(|| in_home(".local/state")),
+            cache: folder("XDG_CACHE_HOME").or_else(|| in_home(".cache")),
             home,
         }
     }
@@ -39,6 +42,30 @@ impl Folders {
     pub fn user_file(&self) -> Option<PathBuf> {
         let config = self.config.as_ref()?;
         Some(config.join(TOOL).join("config.toml"))
+    }
+
+    /// Reads the user's file. One that is not there sets nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the file cannot be read or is not valid.
+    pub fn read_user_file(&self) -> Result<UserFile, EngineError> {
+        let path = self.user_file();
+        path.map_or_else(
+            || Ok(UserFile::default()),
+            |path| UserFile::read(&path, self.home.as_deref()),
+        )
+    }
+
+    /// The folder for the artifacts that were fetched.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::NoHome`] if neither variable is set.
+    pub fn artifacts(&self) -> Result<PathBuf, EngineError> {
+        let purpose = "the artifacts of organization layers";
+        let cache = self.cache.as_ref().ok_or(EngineError::NoHome { purpose })?;
+        Ok(cache.join(TOOL).join("artifacts"))
     }
 
     /// The folder of the user's rules.

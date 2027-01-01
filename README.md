@@ -5,7 +5,7 @@ project, combines them from layers, and gives one text.
 
 It serves that text to AI assistants over the Model Context Protocol (MCP).
 
-**State:** the server and the commands work. Organization layers cannot be read yet, and nothing is published.
+**State:** the server and the commands work. Nothing is published.
 
 | Command | Does |
 |---|---|

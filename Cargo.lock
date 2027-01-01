@@ -2119,10 +2119,12 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "jiff",
+ "mcpref-content-oci",
  "mcpref-server",
  "mcpref-testkit",
  "rules-management-custom",
  "rules-management-engine",
+ "rules-management-mounts",
  "serde",
  "serde_json",
  "tokio",
@@ -2138,6 +2140,7 @@ dependencies = [
  "mcpref-tools",
  "rmcp",
  "rules-management-engine",
+ "rules-management-mounts",
  "schemars",
  "serde",
  "serde_json",
@@ -2158,6 +2161,14 @@ dependencies = [
  "thiserror",
  "toml",
  "toml_edit",
+]
+
+[[package]]
+name = "rules-management-mounts"
+version = "0.1.0"
+dependencies = [
+ "mcpref-content-oci",
+ "rules-management-engine",
 ]
 
 [[package]]

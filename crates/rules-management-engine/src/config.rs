@@ -69,36 +69,99 @@ impl GitChoices {
     }
 }
 
+/// One `[[mount]]` table of the user's file: the artifact of an organization
+/// layer. The keys are those of a mount of the template, without `kind`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct MountTable {
+    /// The type of the source, `oci`.
+    pub r#type: Option<String>,
+    /// A layout folder or a registry with its repository, then `@sha256:` and the
+    /// digest of the manifest.
+    pub source: Option<String>,
+    /// The name of the layer.
+    pub domain: Option<String>,
+    /// The folder of the rules in the artifact.
+    pub path: Option<String>,
+    /// A file with the public key that the signature must match.
+    pub key: Option<String>,
+}
+
+/// The `[registry]` table of the user's file: what skopeo gets for a fetch.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct RegistryFiles {
+    /// The file with the credentials. This program never reads it.
+    pub auth_file: Option<String>,
+    /// The signature policy for a mount without a key.
+    pub policy: Option<String>,
+}
+
 /// The user's file, `config.toml`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct UserFile {
     /// The organization layers, farthest first.
-    pub layers: Vec<String>,
+    pub mount: Vec<MountTable>,
+    /// The files for a fetch from a registry.
+    pub registry: RegistryFiles,
     /// The switches for Git.
     pub git: GitChoices,
 }
 
 impl UserFile {
-    /// Reads the file. One that is not there sets nothing.
+    /// Reads the file. One that is not there sets nothing. A path that starts with
+    /// `~/` is in the folder `home`, and one that starts with `./` or `../` is
+    /// relative to the file.
     ///
     /// # Errors
     ///
-    /// Returns [`EngineError::UserFile`] if the file is not valid, and
-    /// [`EngineError::OrganizationLayers`] if it names a layer.
-    pub fn read(path: &Path) -> Result<Self, EngineError> {
+    /// Returns [`EngineError::UserFile`] if the file is not valid.
+    pub fn read(path: &Path, home: Option<&Path>) -> Result<Self, EngineError> {
         let Some(content) = read_optional(path)? else {
             return Ok(Self::default());
         };
-        let file: Self = parse(&content).map_err(|message| EngineError::UserFile {
+        let mut file: Self = parse(&content).map_err(|message| EngineError::UserFile {
             path: path.display().to_string(),
             message,
         })?;
-        if file.layers.is_empty() {
-            return Ok(file);
+        let folder = path.parent();
+        for mount in &mut file.mount {
+            resolve(&mut mount.source, folder, home);
+            // A key can only be a file, so a bare name is one too.
+            resolve_file(&mut mount.key, folder, home);
         }
-        let names = file.layers.join(", ");
-        Err(EngineError::OrganizationLayers { names })
+        resolve_file(&mut file.registry.auth_file, folder, home);
+        resolve_file(&mut file.registry.policy, folder, home);
+        Ok(file)
+    }
+}
+
+/// Makes a full path of one that starts with `~/`, `./` or `../`.
+fn resolve(written: &mut Option<String>, folder: Option<&Path>, home: Option<&Path>) {
+    let Some(text) = written else {
+        return;
+    };
+    let is_near = text.starts_with("./") || text.starts_with("../");
+    let near = folder.filter(|_| is_near);
+    let full = text.strip_prefix("~/").map_or_else(
+        || near.map(|folder| folder.join(&*text)),
+        |rest| home.map(|home| home.join(rest)),
+    );
+    if let Some(full) = full {
+        *text = full.display().to_string();
+    }
+}
+
+/// As [`resolve`], and any other relative path is relative to the file too. An
+/// empty one stays empty, so that the check of the mount refuses it.
+fn resolve_file(written: &mut Option<String>, folder: Option<&Path>, home: Option<&Path>) {
+    resolve(written, folder, home);
+    let relative = written
+        .as_mut()
+        .filter(|text| !text.trim().is_empty() && Path::new(text.as_str()).is_relative());
+    if let Some((text, folder)) = relative.zip(folder) {
+        *text = folder.join(&*text).display().to_string();
     }
 }
 
@@ -143,10 +206,15 @@ impl ProjectFile {
     pub fn parse(content: &[u8]) -> Result<Self, Vec<String>> {
         let one = |fault: String| vec![fault];
         let mut table: toml::Table = parse(content).map_err(one)?;
-        let mut faults: Vec<String> = ["layers", "git"]
+        let only = [
+            ("mount", "only the user's file can set it"),
+            ("registry", "only the user's file can set it"),
+            ("git", "only the user's file or the command line can set it"),
+        ];
+        let mut faults: Vec<String> = only
             .iter()
-            .filter(|key| table.remove(**key).is_some())
-            .map(|key| format!("'{key}': only the user's file or the command line can set it"))
+            .filter(|(key, _)| table.remove(*key).is_some())
+            .map(|(key, who)| format!("'{key}': {who}"))
             .collect();
         let raw = if faults.is_empty() {
             parse(content)
@@ -269,7 +337,35 @@ mod tests {
     #[test]
     fn a_project_file_cannot_set_what_belongs_to_the_user() {
         assert!(faults("[git]\ntrunk = false\n").contains("'git': only the user's file"));
-        assert!(faults("layers = [\"mine\"]\n").contains("'layers': only the user's file"));
+        assert!(faults("[[mount]]\ntype = \"oci\"\n").contains("'mount': only the user's file"));
+    }
+
+    #[test]
+    fn a_path_in_the_users_file_is_relative_to_the_file_or_the_home_folder() {
+        let (folder, home) = (Path::new("/home/ana/.config/tool"), Path::new("/home/ana"));
+        let full = |text: &str, is_file: bool| {
+            let mut written = Some(text.to_owned());
+            if is_file {
+                resolve_file(&mut written, Some(folder), Some(home));
+            } else {
+                resolve(&mut written, Some(folder), Some(home));
+            }
+            written.unwrap()
+        };
+        assert_eq!(
+            full("~/layout@sha256:0", false),
+            "/home/ana/layout@sha256:0"
+        );
+        let relative = full("./layout@sha256:0", false);
+        assert_eq!(Path::new(&relative), folder.join("layout@sha256:0"));
+        let registry = "registry.example/team/rules@sha256:0";
+        assert_eq!(full(registry, false), registry);
+        assert_eq!(
+            full("keys/org.pub", true),
+            "/home/ana/.config/tool/keys/org.pub"
+        );
+        assert_eq!(full("/etc/org.pub", true), "/etc/org.pub");
+        assert_eq!(full("", true), "", "an empty key stays a fault");
     }
 
     #[test]
@@ -297,7 +393,7 @@ mod tests {
         for expected in ["'git'", "'rust'", "'golang'"] {
             assert!(found.contains(expected), "{found}");
         }
-        assert!(faults("layers = []\n[projects]\n").contains("projects"));
+        assert!(faults("mount = []\n[projects]\n").contains("projects"));
     }
 
     #[test]

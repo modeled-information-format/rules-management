@@ -34,7 +34,7 @@ is the address of a section on this page.
 ## file-unreadable
 
 - **Status:** 500. **Exit code:** 4.
-- **Cause:** A file or folder exists and cannot be read, or an organization layer's folder is missing.
+- **Cause:** A file or folder exists and cannot be read.
 - **Fix:** Check the path and its permissions.
 
 ## user-file-invalid
@@ -43,11 +43,25 @@ is the address of a section on this page.
 - **Cause:** The user's file is not valid TOML, or has an unknown key or a wrong type.
 - **Fix:** Correct the line that the message names.
 
-## organization-layers-unavailable
+## organization-layers-invalid
 
-- **Status:** 501. **Exit code:** 4.
-- **Cause:** The user's file has `layers`. This version cannot read them.
-- **Fix:** Remove `layers` until a version can read them.
+- **Status:** 400. **Exit code:** 4.
+- **Cause:** A `[[mount]]` table in the user's file has a missing or wrong value, two tables have one `domain`, or there are more than 16 of them.
+- **Fix:** Correct each table that the message names. They are counted from 1.
+
+## artifact-refused
+
+- **Status:** 422. **Exit code:** 4.
+- **Cause:** The artifact of an organization layer is not there, differs from its digest, has no valid signature for the `key`, holds no document at its `path`, or
+  is too large.
+- **Fix:** Correct the `[[mount]]` table, or get the artifact again.
+
+## artifact-not-fetched
+
+- **Status:** 502. **Exit code:** 5.
+- **Cause:** `skopeo` is missing or could not fetch the artifact: no network, no right to read it, no signature by the `key`, or a signature policy that refuses it. The
+  program keeps nothing that `skopeo` prints.
+- **Fix:** Run the same `skopeo copy` by hand to see why. Without a network, copy the artifact to a folder and name that in `source`.
 
 ## layer-name-invalid
 

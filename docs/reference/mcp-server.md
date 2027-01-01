@@ -95,4 +95,4 @@ The entry and the set are checked before the user is asked. A replaced document 
 | `--max-result-characters` | 25,000 | The longest result of a tool that only reads |
 | `--state-key-file` | A new key at each start | The key that signs what a client keeps while the user answers |
 
-`rules-management stdio --help` also lists options for content and mounts. They come from the template, and do not add rules.
+`rules-management stdio --help` also lists options for content and mounts. They come from the template, and do not add rules. Organization layers are named in [the user's file](command-line.md#the-users-file).
