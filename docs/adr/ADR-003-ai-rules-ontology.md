@@ -157,3 +157,17 @@ Met when the example documents pass `mif-cli ontology check --strict`, and each 
 **Summary:** The decision is recorded before the code.
 
 **Action Required:** Audit when the phase that builds it is done.
+
+### 2026-12-31
+
+**Status:** Compliant
+
+**Findings:**
+
+| Finding | Files | Anchor | Assessment |
+|---|---|---|---|
+| The examples pass the strict check, and each broken document is refused | crates/rules-management-engine/tests/layers.rs | each_broken_document_is_refused_with_its_layer_and_file | Compliant |
+
+**Summary:** After phase 2: the engine does what was decided, and a test fails without it.
+
+**Action Required:** None.

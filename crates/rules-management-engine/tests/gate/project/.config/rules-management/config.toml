@@ -1,0 +1,7 @@
+[project]
+id = "example-service"
+languages = ["Rust"]
+# No risk tier, so rules that depend on it are undecided.
+
+[rules]
+exclude = ["writing.no-emoji", "git.no-force-push"]

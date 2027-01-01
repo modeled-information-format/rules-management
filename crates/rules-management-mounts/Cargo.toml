@@ -1,0 +1,19 @@
+[package]
+name = "rules-management-mounts"
+description = "Reads the organization layers that the user's file names, from OCI artifacts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["mcp", "mif", "rules", "ai"]
+categories = ["development-tools"]
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+mcpref-content-oci = { workspace = true, features = ["fetch"] }
+rules-management-engine.workspace = true

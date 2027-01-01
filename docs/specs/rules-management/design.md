@@ -85,29 +85,36 @@ The program holds the ontology and its two parents, because `mif-rs` contains no
 | User | `$XDG_DATA_HOME/rules-management/rules`, else `~/.local/share/rules-management/rules` | Yes |
 | Project | `.config/rules-management/rules` in the project. With trunk reading on, as it is on the trunk | Yes, in the working folder |
 
-A mount has the template's keys: `type`, `source`, `domain`, `path`, `kind`, `key`. The domain is the name of the layer. The user's
-file `~/.config/rules-management/config.toml` puts the domains in order, farthest first:
+The user's file `~/.config/rules-management/config.toml` has one `[[mount]]` table for each artifact, farthest first. A table has the template's keys
+`type`, `source`, `domain`, `path` and `key`. The domain is the name of the layer. There is no `kind`, because rules are no content that the
+template serves. (2.1 to 2.3)
 
 ```toml
-layers = ["example-org", "example-team"]
+[[mount]]
+type = "oci"
+source = "registry.example/team/rules@sha256:<digest>"
+domain = "example-org"
+path = "rules"
 ```
 
-A project cannot name an organization layer, so a cloned repository cannot bring in a source of its own. (2.3)
+The server, the commands and the Git hooks read the same file, so they cannot have different layers. The template's own options `--mount` and
+`--mounts` serve an artifact as ordinary content and add no rules. A project cannot name an organization layer, so a cloned repository cannot bring in a
+source of its own. (2.3)
 
-### What this project needs from `content-oci`
+### How an artifact is read
 
-The feature is being developed in the template now, and so is the way for another crate to read a mount's files (owner, 2026-12-31). On that
-day its phase 1 was merged: the crate reads a local layout with `Limits::load(folder, digest)`. The mounts of its phase 2 were not on
-any branch yet, and its design and tasks did not mention this need.
+The engine knows no OCI. It has the trait `Artifacts`, and the crate `rules-management-mounts` implements it with the public interface of
+`mcpref-content-oci`: `Mounts::check` for the tables, `Limits::tree` for the files after the digest and the signature were checked, and `Fetch` for a registry.
 
-This project needs three things from its public interface:
+The rules are read again for each request and each commit. So an artifact of a registry is fetched once and kept in
+`~/.cache/rules-management/artifacts/`:
 
-1. The mounts that the operator named, after the feature's own check, each with its domain.
-2. For one mount, its files below `path`, as paths and bytes.
-3. That it gives them only after the digest, and the signature if the mount names a key, were checked. A mount from a registry works in the
-   same way as a local layout.
+- Its digest is checked before it is kept, and again at each read. A damaged copy is fetched again.
+- `skopeo` checks a signature during the fetch, and the copy does not hold it. So the name of the copy is made from the registry, the digest, and the
+  content of the key or of the policy. A copy that was fetched without the key never counts as signed.
+- Nothing is removed by itself, because every project of the user shares the folder.
 
-This project does not copy that code. If the interface that is built differs, this section changes and not the feature.
+If one layer cannot be read, there are no rules at all: a set without a locked rule would look complete.
 
 ## Assembly
 
@@ -141,7 +148,7 @@ Project rules: origin/main at 1a2b3c4, 2026-12-31.
 
 ## Undecided
 
-- `rust.no-unwrap` is left out: the project has no risk tier. `rules_configure_project` can ask for it.
+- `rust.no-unwrap` is left out: the project has no risk tier. `.config/rules-management/config.toml` can set it.
 
 ## Pending on this branch
 
@@ -149,7 +156,7 @@ Project rules: origin/main at 1a2b3c4, 2026-12-31.
 
 ## Notes
 
-- The project excludes `git.no-force-push`. example-org locked it, so it stays.
+- The project excludes `git.no-force-push`. example-org locked it, so the exclusion has no effect.
 ```
 
 ## The project file
@@ -172,7 +179,9 @@ audience = ["internal"]
 exclude = ["writing.short-sentences"]
 ```
 
-An unknown key or a wrong type is an error that names the file and the key.
+An unknown key or a wrong type is an error that names the file and the key. So is a value that could never match, such as a technology in
+capitals. A link in the project that leads out of it is refused, and so is every link in
+the rules folder on the trunk.
 
 ## What clients see
 
@@ -204,13 +213,16 @@ Everything that uses Git has a switch, and each one is off by default. (2.11 to 
 | Switch | On the command line | In the user's file, under `[git]` | When it is off |
 |---|---|---|---|
 | Trunk reading | `--git-trunk`, `--no-git-trunk` | `trunk = true` | The files in the working folder decide |
-| Trailer | `--git-trailer`, `--no-git-trailer` | `trailer = true` | `record` changes nothing |
+| Trailer, and its audit log | `--git-trailer`, `--no-git-trailer` | `trailer = true` | `record` and `record-commit` change nothing |
+
+`--git-trunk-ref REF`, or `trunk_ref` under `[git]`, names another trunk than `origin/HEAD`. (2.7)
 
 With both off, the program never runs `git`. A project file cannot set them, or a branch could turn trunk reading off for itself. The
 server, `show` and `record` read the same user's file, so a switch set there holds for all three.
 
 With trunk reading on, the project file and the project layer are read from the trunk and not from the working folder:
-`git show origin/HEAD:.config/rules-management/config.toml`. (2.6 to 2.10) The server runs the installed `git`, so this needs no package.
+the same files that `git show origin/HEAD:.config/rules-management/config.toml` gives. (2.6 to 2.10) The program runs the installed `git`, so
+this needs no package. It uses only commands that read objects, and tells Git not to fetch a missing one.
 
 Tested on 2026-12-31 with Git 2.56.1, in throwaway repositories:
 
@@ -231,26 +243,34 @@ Tested on 2026-12-31 with Git 2.56.1, in throwaway repositories:
 
 ## A record for each commit
 
-With the trailer switched on, the command `record` adds one to the commit message. A Git hook that the user installs can run it. (9.1 to 9.7)
+With the trailer switched on, the command `record` adds one to the commit message, and a line to the audit log. After the commit, `record-commit`
+adds the ID of the commit to the log. Two Git hooks that the user installs can run them. (9.1 to 9.11)
 
 ```text
-AI-Rules: project@1a2b3c4… example-org@sha256:41ab… +personal
+AI-Rules: sha256:5f0c… project@1a2b3c4… example-org@sha256:41ab… +personal
 ```
 
-Each part is a pointer, and not only a checksum, so the rules can be read again:
+The digest covers every entry in force, so its length does not depend on how many there are. The audit log on the computer of the author lists
+them, and [its page](../../reference/rules-audit-log.md) says how the digest is computed. The other parts are pointers, so that the shared rules can be read again
+without the log:
 
 | Part | How to read the rules again |
 |---|---|
+| `sha256:<digest>` | The audit log of the author names each entry and the digest of its document. It does not hold the text |
 | `project@<commit>` | `git show <commit>:.config/rules-management/rules/<file>`. The same commit holds the project file with the categories |
 | `project@this` | The same, with the commit that has the trailer. A commit cannot hold its own ID |
-| `project@modified` | Not possible: the rule files had changes that were not in the commit |
+| `project@modified` | Not possible: the rules were not the ones in the commit |
 | `<layer>@sha256:<digest>` | The artifact with that digest, while the registry keeps it |
 | `+personal` | Only the author has them, and they may have changed since |
 
 - A trailer is part of the commit, so every push and clone carries it. It survived an amend in the test.
 - A commit of the trunk stays valid after a squash merge. After `git merge --squash` with the default message, the text of the trailer was
-  there, but Git no longer read it as a trailer. A squash also makes `this` point to the squashed commit. The squash merge of GitHub was
-  not tested.
+  there, but Git no longer read it as a trailer. A squash also makes `this` point to the squashed commit.
+- GitHub's squash merge was tested on 2026-12-31, with eight pull requests in a private repository. With the default settings the text stays, but Git
+  reads none of it as a trailer, because GitHub puts `Co-authored-by` lines in a paragraph below it. If the settings use the description or
+  only the title of the pull request, the text is lost. A rebase merge keeps the trailer.
+- The hook is `commit-msg`, because Git runs it after the message is edited. Git does not run it for `--no-verify`, for a revert without an
+  edit, or for a squash in an interactive rebase. (Tested on 2026-12-31 with Git 2.56.1)
 - Nothing proves that a set put together again is the one that was served. The version of the program is not recorded.
 - The record shows which rules were available. It does not show that an assistant read or followed them.
 
@@ -260,6 +280,8 @@ Each part is a pointer, and not only a checksum, so the rules can be read again:
 |---|---|---|
 | `mif-ontology`, `mif-schema`, `mif-frontmatter` 0.22.0 | Reading and checking documents | Yes |
 | `toml_edit` | Writing the project file without losing comments (6.3) | Yes |
+| `sha2` | The digests (9.8) | No |
+| `getrandom` | The ID of a new document (6.5) | No |
 | A list of language names from GitHub Linguist 9.8.2, MIT | Checking languages (4.7) | Yes, as data |
 
 The owner approved these packages on 2026-12-31. Each one passes `cargo deny` before it is added.
@@ -277,8 +299,8 @@ The owner approved these packages on 2026-12-31. Each one passes `cargo deny` be
 
 ## Testing
 
-Fixtures are invented. Each rule of layers, locks, waivers and matching has a test that fails without it, and random sets of layers
-test that a held lock always wins. A real Claude Code session tests the hook and the resource.
+Fixtures are invented. Each rule of layers, locks, waivers and matching has a test that fails without it. Every combination of four layers
+tests that a held lock always wins. A real Claude Code session tests the hook and the resource.
 
 ## Decision log
 
@@ -315,3 +337,36 @@ test that a held lock always wins. A real Claude Code session tests the hook and
 | D29 | Two switches, both off by default, set by the user or the command line and never by a project file | Derived from D28 and D18 |
 | D30 | The trailer points to the rules: the commit of the project's rules, the digest of each organization layer, and a mark for personal rules. There is no digest of the set | Owner, 2026-12-31 |
 | D31 | Build the engine first, apart from the template. Generate the server when the template can update it | Owner, 2026-12-31 |
+| D32 | `trunk_ref` and `--git-trunk-ref` name another trunk | Derived from 2.7 and D26 |
+| D33 | `show` prints the text also when its output is not a terminal. `hook` prints there the JSON that Claude Code reads | Derived from 8.2, and from the form that phase 1 tested |
+| D34 | The project is the nearest folder upward with a project file or a `.git`. The home folder is no project | Derived: its `.config` holds the user's own file |
+| D35 | A user's file with `layers` is refused until a version can read them | Derived from D17: nothing is left out in silence |
+| D36 | If Git is missing or refuses the repository, the program stops. It uses the working folder only if there is no repository, no trunk or no project file on it | Derived from 2.8 |
+| D37 | A risk tier is refused if no layer has a risk scale | Derived from 4.7: a misspelled tier would leave a rule out in silence |
+| D38 | A text is split between entries, and never inside one. A single entry that is longer than the limit has a part of its own | Derived from 5.6 |
+| D39 | `show` prints the first part, and `--part` another one | Derived from 5.6 and 8.2 |
+| D40 | The engine and its commands also use `clap`, `jiff`, `serde`, `serde_json`, `thiserror` and `toml`, which the template uses | Owner, 2026-12-31, as "basic ones the template already uses" when phase 2 was started. Only `clap` and `serde` were named in the question |
+| D41 | The trunk is a branch. A tag with the same name does not count | Derived from 2.7: a tag needs no review |
+| D42 | A waiver with an `effective_date` counts from that day | Derived from the trait `renewable` |
+| D43 | If the trunk has a link in place of `.config` or of the folder in it, the working folder decides, and the text says so | Derived from 2.8 |
+| D44 | `this` means that the commit gives the same rules, not the same bytes. Git may change line ends | Derived from 9.2 |
+| D45 | An empty message or an unchanged template gets no trailer, because Git would then make a commit that was given up | Derived from 9.4 |
+| D46 | `record` ends with 0 when it cannot make the trailer | Derived from 9.4 |
+| D47 | A project outside the repository of the commit gets no trailer | Derived from 9.2: the ID would name a commit of another repository |
+| D48 | Tool results are short Markdown text. Programs use the command line with `--format json` | Owner, 2027-01-01 |
+| D49 | The trailer starts with one digest of all entries in force, and keeps the pointers of D30. This replaces "There is no digest of the set" in D30 | Owner, 2027-01-01 |
+| D50 | The audit log records which rules are behind the digest when a trailer is set, and not when a session reads the rules | Owner, 2027-01-01 |
+| D51 | A second hook, `post-commit`, records the ID of the commit | Owner, 2027-01-01 |
+| D52 | The digest is made from the digest of each document, its layer and its ID, and reads CRLF as LF | Derived from 9.8 and 9.9: anyone can compute it again from the log, and Git may change line ends |
+| D53 | The audit log of the trailer is `audit.jsonl` in the state folder, apart from the file of the server | Derived from 9.9: a Git hook runs without the server, and the folder needs no setting |
+| D54 | The log is written before the trailer, and without it there is no trailer | Derived from 9.9: no commit has a digest that the log does not know |
+| D55 | A change of the text below an entry, which the trailer did not see before, makes `project@modified` if it is not in the commit | Derived from D52: the commit does not have that document |
+| D56 | The command line moved into the program crate of the template, so that there is one program | Derived from 8.1 and 8.2 |
+| D57 | `rules_save_entry` shows the whole entry and asks for a yes or no, and `rules_configure_project` asks one form for all missing categories | Derived from 6.1, 6.5 and 6.7 |
+| D58 | Problems with rules have a page of their own, `rules-errors.md` | Derived: the template tests that `errors.md` lists exactly the problems of its server |
+| D59 | The user's file names each organization layer with a `[[mount]]` table, in the order of the layers. This replaces the list `layers` and the addresses on the command line, and D35 | Owner, 2027-01-01 |
+| D60 | An artifact can come from a folder or from a registry | Owner, 2027-01-01 |
+| D61 | A fetched artifact is kept in the cache folder. Its name there depends on the key or the policy | Derived from D60, 5.2 and 9.1: the rules are read at each request and commit |
+| D62 | An artifact without a document, or one that cannot be read, stops the assembly | Derived from D17: nothing is left out in silence |
+| D63 | The user's own file allows the registry that it names | Derived from 2.3: nobody else can write there |
+| D64 | Only a build with the feature `content-oci` can read organization layers. Another one refuses a user's file with `[[mount]]` | Derived from D17, and from the template's check that no other build holds code that reads archives |

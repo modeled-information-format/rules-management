@@ -1,0 +1,60 @@
+[package]
+name = "rules-management"
+description = "Serves the rules and preferences for AI assistants in a project, over MCP and on the command line"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["mcp", "mif", "rules", "ai"]
+categories = ["development-tools"]
+publish = false
+
+[[bin]]
+name = "rules-management"
+path = "src/main.rs"
+
+# Leaves out a test when a feature that it needs is off.
+[[test]]
+name = "safety"
+required-features = ["tools"]
+
+# The features of this program. `default` holds the ones that it is built with. Each one turns on the feature
+# of the same name in `mcpref-server`, and `docs/reference/features.md` says what each one adds.
+[[test]]
+name = "server"
+required-features = ["stdio", "tools", "resources", "input", "content-oci"]
+
+[[test]]
+name = "organization"
+required-features = ["content-oci"]
+
+[features]
+default = ["stdio", "tools", "resources", "input", "content", "content-oci"]
+stdio = ["mcpref-server/stdio"]
+tools = ["dep:rules-management-custom", "mcpref-server/tools"]
+resources = ["content", "dep:rules-management-custom", "mcpref-server/resources"]
+input = ["tools", "mcpref-server/input"]
+# Turned on by each feature that reads files. It serves nothing by itself.
+content = ["mcpref-server/content"]
+# Organization layers from OCI artifacts. Their crate can fetch, so the mounts of the server can too.
+content-oci = ["content", "dep:rules-management-mounts", "mcpref-server/content-oci-fetch"]
+
+[lints]
+workspace = true
+
+[dependencies]
+clap.workspace = true
+jiff.workspace = true
+rules-management-custom = { workspace = true, optional = true }
+mcpref-server.workspace = true
+rules-management-engine.workspace = true
+rules-management-mounts = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+mcpref-content-oci.workspace = true
+mcpref-testkit.workspace = true
+tokio = { workspace = true, features = ["macros"] }

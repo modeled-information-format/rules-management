@@ -1,0 +1,30 @@
+[package]
+name = "rules-management-custom"
+description = "What the server offers: the assembled rules, and the tools to find and change them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["mcp", "mif", "rules", "ai"]
+categories = ["network-programming"]
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+getrandom.workspace = true
+jiff.workspace = true
+mcpref-core.workspace = true
+mcpref-tools.workspace = true
+rmcp.workspace = true
+rules-management-engine.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros"] }

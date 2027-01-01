@@ -1,0 +1,27 @@
+[package]
+name = "rules-management-engine"
+description = "Loads, layers and selects rules and preferences for AI assistants"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["mif", "rules", "ai"]
+categories = ["development-tools"]
+publish = false # until the owner approves publication
+
+[lints]
+workspace = true
+
+[dependencies]
+jiff.workspace = true
+mif-frontmatter.workspace = true
+mif-ontology.workspace = true
+mif-schema.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+toml_edit.workspace = true
