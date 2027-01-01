@@ -93,9 +93,17 @@ scripts-lint:
 
 # The form of every Markdown page, and the crates of the template. The research notes are kept as they were written
 docs-lint:
-    npx --yes markdownlint-cli2@0.25.0 '**/*.md' '#target' '#node_modules' '#research_notes' '#reports'
+    npx --yes markdownlint-cli2@0.25.0 '**/*.md' '#target' '#node_modules' '#site' '#research_notes' '#reports'
     # Each crate of the template is as the record says. The template itself has no record
     node scripts/check-template-crates.mjs
+
+# The documentation site, with the demonstration as a capture, built and with its links checked. Not in check
+site:
+    cargo build --quiet --locked -p rules-management
+    node demo/demonstration.mjs "$(cargo metadata --format-version 1 --no-deps | node -p 'JSON.parse(require("fs").readFileSync(0)).target_directory')/debug/rules-management" site/src/content/docs/demonstration.md
+    npm ci --prefix site --no-audit --no-fund
+    npm run build --prefix site
+    npm run check-links --prefix site
 
 # Run `check` from Git at each commit and merge: once per clone
 hooks:
