@@ -49,9 +49,11 @@ preference.
    rules-management show
    ```
 
-   The rule has the mark `locked`:
+   The rule has the mark `locked`. It stands under a heading of its own, and the body of its file follows it:
 
    ```text
+   ### No force-push
+
    - The assistant shall not force-push. `git.no-force-push`, user, locked
    ```
 

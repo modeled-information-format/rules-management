@@ -382,6 +382,7 @@ mod tests {
             id: id(),
             kind: EntryKind::Rule,
             statement: format!("The assistant shall follow {name}."),
+            body: String::new(),
             locked: !matches!(says, Says::Entry),
             applies_to: BTreeMap::new(),
             digest: String::new(),

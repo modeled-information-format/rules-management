@@ -57,7 +57,7 @@ and fails if a requirement has no row, a named test does not exist, or a test fa
 | 5.1 | `server::the_resource_is_listed_and_follows_the_files` |
 | 5.2 | `server::the_resource_is_listed_and_follows_the_files` |
 | 5.3 | `commands::show_prints_the_users_and_the_projects_rules` |
-| 5.4 | `commands::show_prints_the_users_and_the_projects_rules` |
+| 5.4 | `commands::show_prints_the_users_and_the_projects_rules`, `layers::a_body_keeps_its_form_below_its_statement_and_starts_no_line_at_the_margin` |
 | 5.5 | `layers::an_organization_a_user_and_a_project_give_the_expected_text` |
 | 5.6 | `text::tests::a_text_is_split_only_when_it_is_longer_than_the_limit`, `text::tests::a_long_text_comes_in_parts_that_leave_nothing_out`, `commands::a_long_text_is_printed_in_parts` |
 | 5.7 | `commands::a_thousand_documents_take_less_than_a_second` |

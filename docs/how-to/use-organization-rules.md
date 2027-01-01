@@ -65,9 +65,11 @@ Do this when your organization publishes rules, and you want them in every proje
    rules-management show
    ```
 
-   The rules of the organization have its name:
+   The rules of the organization have its name. It stands under a heading of its own, and the body of its file follows it:
 
    ```text
+   ### No force-push
+
    - The assistant shall not force-push. `git.no-force-push`, example-org, locked
    ```
 

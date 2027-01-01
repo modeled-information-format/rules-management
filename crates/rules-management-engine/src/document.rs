@@ -78,6 +78,8 @@ pub struct Entry {
     pub kind: EntryKind,
     /// The one sentence.
     pub statement: String,
+    /// The Markdown below the frontmatter.
+    pub body: String,
     /// Whether a nearer layer cannot change it.
     pub locked: bool,
     /// The projects it is for.
@@ -189,6 +191,7 @@ impl EntryFields {
             id: self.rule_id,
             kind,
             statement: self.statement,
+            body: String::new(),
             locked: self.locked,
             applies_to: self.applies_to.into(),
             digest: String::new(),

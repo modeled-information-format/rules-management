@@ -4,13 +4,31 @@ Set: 3 rules, 1 preference, 1 undecided. Part 1 of 1.
 
 ## Rules (binding)
 
+### Names from the register
+
 - When writing a fixture, the assistant shall use names from the public register. `data.no-real-names`, project
+
+  An invented example.
+
+### No force-push
+
 - The assistant shall not force-push. `git.no-force-push`, example-org, locked
+
+  An invented example.
+
+### Tests with the fix
+
 - When fixing a defect, the assistant shall add a test in the same commit. `tests.write-first`, project
+
+  An invented example.
 
 ## Preferences (not binding)
 
+### Short sentences
+
 - When writing prose, the assistant shall keep each sentence under 25 words. `writing.short-sentences`, user
+
+  An invented example.
 
 ## Undecided
 
